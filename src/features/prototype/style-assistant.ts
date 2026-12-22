@@ -55,12 +55,12 @@ export const proposeStyle: StyleModel = (fields) => ({
   impact: normalizeStyle(fields.impact),
 });
 
-function tokenize(value: string): string[] {
+export function tokenize(value: string): string[] {
   return value.match(/\s+|[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? [];
 }
 
-type Op = { kind: "equal" | "delete" | "insert"; text: string };
-function diffTokens(a: string[], b: string[]): Op[] {
+export type Op = { kind: "equal" | "delete" | "insert"; text: string };
+export function diffTokens(a: string[], b: string[]): Op[] {
   const table: number[][] = Array.from({ length: a.length + 1 }, () =>
     new Array<number>(b.length + 1).fill(0),
   );

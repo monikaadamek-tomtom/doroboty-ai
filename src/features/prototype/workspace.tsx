@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { JobCard } from "@/features/jobs/job-card";
 import { ApplicationOfferPreview } from "@/features/jobs/application-offer-preview";
 import { usePrototype } from "./store";
@@ -22,6 +23,9 @@ import {
   type ScopeFields,
 } from "./model";
 import { ScopeAssistant } from "./scope-assistant";
+import { browserAudioStore } from "./audio-store";
+import { VoiceFollowUp } from "./voice-followup";
+import { isVoiceComplete, voiceAudioIds, type VoiceSession } from "./voice-schema";
 import { scopeLabels } from "./scope-view";
 import { PageTitle, Empty, NotFound, Notice } from "./shell";
 import { CvAttachment } from "./cv-attachment";
@@ -265,6 +269,9 @@ export function ApplyPage() {
     impact: draft?.scope?.impact ?? "",
   });
   const [evidenceUrl, setEvidenceUrl] = useState(draft?.scope?.evidenceUrl ?? "");
+  const voiceSession = draft?.voice ?? null;
+  const [restartOpen, setRestartOpen] = useState(false);
+  const [voiceMissing, setVoiceMissing] = useState(false);
   const [consent, setConsent] = useState(false);
   const [message, setMessage] = useState("");
   const [attempted, setAttempted] = useState(false);
@@ -285,6 +292,11 @@ export function ApplyPage() {
   const question = job ? applicationQuestion(job) : "";
   const scopeDraft = { ...fields, evidenceUrl };
   const consentInvalid = attempted && !consent;
+  // The own-work text is frozen once the questions are built from it.
+  const ownLocked = voiceSession !== null && !submitted;
+  const voiceDone =
+    voiceSession !== null &&
+    (isVoiceComplete(voiceSession) || voiceSession.unavailable !== undefined);
   if (!job) return <NotFound />;
   const existing = state.applications.find(
     (x) => x.jobId === job.id && x.candidateId === person.id,
@@ -298,6 +310,25 @@ export function ApplyPage() {
         </Link>
       </section>
     );
+  function persistVoice(next: VoiceSession) {
+    // The text the questions are built from is saved together with the session.
+    run({
+      type: "draft",
+      jobId: job!.id,
+      notes,
+      generated,
+      answer: legacyAnswer,
+      scope: scopeDraft,
+    });
+    run({ type: "voice_session", jobId: job!.id, session: next });
+  }
+  function restartVoice() {
+    void browserAudioStore()?.deleteMany(voiceAudioIds(voiceSession ?? undefined));
+    run({ type: "voice_session", jobId: job!.id, session: null });
+    setRestartOpen(false);
+    setConsent(false);
+    setMessage("Dopytanie usunięto razem z nagraniami. Możesz zmienić opis i zacząć od nowa.");
+  }
   function submit(e: FormEvent) {
     e.preventDefault();
     if (submittedOnce.current) return;
@@ -305,6 +336,11 @@ export function ApplyPage() {
     const invalid = scopeFields.find((field) => fieldLength(field) < MIN_SCOPE_FIELD_LENGTH);
     if (invalid || !isEvidenceUrl(evidenceUrl)) {
       document.getElementById(invalid ? `scope-${invalid}` : "scope-evidence")?.focus();
+      return;
+    }
+    if (!voiceDone) {
+      setVoiceMissing(true);
+      document.getElementById("voice-followup")?.focus();
       return;
     }
     if (!consent) {
@@ -386,6 +422,7 @@ export function ApplyPage() {
                   <Textarea
                     id={`scope-${field}`}
                     disabled={submitted}
+                    readOnly={field === "own" && ownLocked}
                     required
                     minLength={MIN_SCOPE_FIELD_LENGTH}
                     maxLength={12000}
@@ -400,6 +437,9 @@ export function ApplyPage() {
                 </Field>
                 <p id={`scope-${field}-hint`} className="application-help">
                   {SCOPE_HINTS[field]}
+                  {field === "own" && ownLocked
+                    ? " Pole jest zablokowane, bo pytania głosowe powstały z tego opisu. Aby go zmienić, zacznij dopytanie od nowa."
+                    : ""}
                 </p>
                 <p
                   id={`scope-${field}-help`}
@@ -446,11 +486,38 @@ export function ApplyPage() {
               value={fields}
               question={question}
               evidenceUrl={evidenceUrl}
-              disabled={submitted}
+              disabled={submitted || ownLocked}
+              disabledReason={
+                ownLocked
+                  ? "Asystent stylu jest wyłączony, bo trwa dopytanie głosowe z Twojego opisu."
+                  : undefined
+              }
               onApply={(next) => {
                 setFields(next);
                 setConsent(false);
               }}
+            />
+            <VoiceFollowUp
+              own={fields.own}
+              ownReady={fieldLength("own") >= MIN_SCOPE_FIELD_LENGTH}
+              session={voiceSession}
+              disabled={submitted}
+              showError={voiceMissing && !voiceDone}
+              onChange={(next) => {
+                persistVoice(next);
+                setConsent(false);
+              }}
+              onEvent={(event) => run({ type: "session_event", jobId: job.id, event })}
+              onRestart={() => setRestartOpen(true)}
+            />
+            <ConfirmDialog
+              open={restartOpen}
+              onOpenChange={setRestartOpen}
+              title="Zacząć dopytanie od nowa?"
+              description="Pytania i wszystkie nagrania zostaną usunięte, a pole „Co zrobiłem sam” znów będzie można zmienić. Nowe pytania powstaną z nowego opisu."
+              label="Usuń i zacznij od nowa"
+              pending={false}
+              onConfirm={restartVoice}
             />
           </section>
           <div className="application-form-section application-submit">
@@ -465,8 +532,8 @@ export function ApplyPage() {
                 aria-label="Zatwierdzam treść i przesłanie aplikacji"
               />
               <span>
-                Zatwierdzam treść trzech pól zakresu pracy i przesłanie profilu oraz przykładowego
-                CV pracodawcy.
+                Zatwierdzam treść trzech pól zakresu pracy, odpowiedzi głosowe i przesłanie profilu
+                oraz przykładowego CV pracodawcy. Rekruter i hiring manager mogą odsłuchać nagrania.
               </span>
             </label>
             {consentInvalid && (

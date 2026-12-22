@@ -5,6 +5,7 @@ import { RecordSheet } from "@/components/record-sheet";
 import { CvAttachment } from "./cv-attachment";
 import { MatchScore } from "./match-score";
 import { ScopeView } from "./scope-view";
+import { VoiceView } from "./voice-view";
 import { stageLabels, type Application, type Stage } from "./model";
 
 type RecordEvent = { stage: Stage; at: string; note?: string };
@@ -19,6 +20,7 @@ export function ApplicationRecord({
   companyName,
   audience,
   history,
+  recordingsRetained,
   statusRef,
   children,
   footer,
@@ -31,6 +33,7 @@ export function ApplicationRecord({
     | "stage"
     | "answer"
     | "scope"
+    | "voice"
     | "cv"
     | "score"
     | "summary"
@@ -38,6 +41,8 @@ export function ApplicationRecord({
   companyName: string;
   audience: "candidate" | "employer";
   history: RecordEvent[];
+  /** False once the recruitment is closed and the recordings were deleted. */
+  recordingsRetained: boolean;
   statusRef?: Ref<HTMLSpanElement>;
   children?: ReactNode;
   footer?: ReactNode;
@@ -81,6 +86,11 @@ export function ApplicationRecord({
               value: "scope",
               label: "Zakres pracy",
               content: <ScopeView scope={application.scope} legacyAnswer={application.answer} />,
+            },
+            {
+              value: "voice",
+              label: "Dopytanie głosowe",
+              content: <VoiceView voice={application.voice} retained={recordingsRetained} />,
             },
             {
               value: "cv",

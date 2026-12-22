@@ -83,6 +83,7 @@ export function ScopeAssistant({
   question,
   evidenceUrl,
   disabled,
+  disabledReason,
   onApply,
   model,
 }: {
@@ -90,6 +91,7 @@ export function ScopeAssistant({
   question: string;
   evidenceUrl: string;
   disabled?: boolean;
+  disabledReason?: string;
   onApply: (fields: ScopeFields) => void;
   model?: StyleModel;
 }) {
@@ -139,6 +141,7 @@ export function ScopeAssistant({
       <Button ref={trigger} type="button" variant="outline" disabled={disabled} onClick={propose}>
         {open || stale ? "Zaproponuj poprawki jeszcze raz" : "Popraw styl i porządek"}
       </Button>
+      {disabled && disabledReason && <p className="application-help">{disabledReason}</p>}
       <p role="status" className={message ? "application-help scope-assistant-status" : "sr-only"}>
         {stale
           ? "Tekst zmienił się po przygotowaniu propozycji, więc propozycja wygasła. Poproś o nową."

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { initialState, transition, type Action, type State } from "./model";
+import { initialState, purgeableAudioIds, transition, type Action, type State } from "./model";
+import { browserAudioStore } from "./audio-store";
 import { parseState, readState, saveState, type StoragePort } from "./storage";
 function browserStorage(): StoragePort | null {
   try {
@@ -15,6 +16,18 @@ function useStore() {
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(loaded.blocked);
   const latest = useRef(state);
+  const blockedRef = useRef(loaded.blocked);
+  // Recordings of closed recruitments and stale orphans are deleted after every change.
+  async function sweepRecordings() {
+    const audio = browserAudioStore();
+    if (!audio || blockedRef.current) return;
+    try {
+      const ids = purgeableAudioIds(latest.current, await audio.list());
+      if (ids.length && !blockedRef.current) await audio.deleteMany(ids);
+    } catch {
+      // Recordings are best effort; the next change tries again.
+    }
+  }
   function commit(next: State, replace = false) {
     latest.current = next;
     setState(next);
@@ -23,7 +36,11 @@ function useStore() {
     try {
       saveState(browserStorage(), next);
       setIssue("");
-      if (replace) setBlocked(false);
+      if (replace) {
+        setBlocked(false);
+        blockedRef.current = false;
+      }
+      void sweepRecordings();
     } catch (e) {
       setIssue((e as Error).message);
     }
@@ -53,6 +70,7 @@ function useStore() {
   }
   useEffect(() => {
     document.documentElement.classList.remove("dark");
+    void sweepRecordings();
   }, []);
   return {
     state,
@@ -63,7 +81,10 @@ function useStore() {
     run,
     importState,
     clearError: () => setError(""),
-    reset: () => commit(initialState(), true),
+    reset: () => {
+      commit(initialState(), true);
+      void browserAudioStore()?.clear();
+    },
   };
 }
 type Store = ReturnType<typeof useStore>;

@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_APPLICATION_QUESTION,
+  ORPHAN_AUDIO_GRACE_MS,
   initialState,
+  purgeableAudioIds,
   transition,
   stateSchema,
   type State,
 } from "./model";
+import type { VoiceSession } from "./voice-schema";
 const time = "2026-11-03T10:00:00.000Z";
 const scope = {
   own: "Zaprojektowałem indeks wyszukiwania i napisałem import dokumentów.",
@@ -13,11 +16,40 @@ const scope = {
   impact: "Nie mierzyliśmy, bo wdrożenie ruszyło dopiero w grudniu.",
   evidenceUrl: "",
 };
+const answered = (n: number, audioId: string) => ({
+  id: `question-${n}`,
+  kind: n === 1 ? ("unexpected" as const) : ("checkable" as const),
+  text: `Opisujesz indeks wyszukiwania. Pytanie numer ${n}?`,
+  clarifications: 0,
+  attempts: [
+    {
+      n: 1,
+      at: time,
+      durationMs: 4000,
+      audioId,
+      heard: "Wybrałem indeks wektorowy zamiast słownikowego",
+      text: "Wybrałem indeks wektorowy zamiast słownikowego",
+    },
+  ],
+  acceptedAttempt: 1,
+  outcome: "answered" as const,
+});
+function voiceSession(own = scope.own): VoiceSession {
+  return {
+    basedOn: own,
+    startedAt: time,
+    noticeAckAt: time,
+    questions: [answered(1, "audio-1"), answered(2, "audio-2")],
+  };
+}
 function as(state: State, id: string) {
   return transition(state, { type: "select_person", id });
 }
+function withVoice(state: State, session: VoiceSession = voiceSession(), jobId = state.jobs[0].id) {
+  return transition(state, { type: "voice_session", jobId, session }, time);
+}
 function submitted() {
-  const s = as(initialState(), "candidate-anna");
+  const s = withVoice(as(initialState(), "candidate-anna"));
   return transition(
     s,
     {
@@ -154,7 +186,7 @@ describe("coherent browser scenario", () => {
     ).toThrow();
   });
   it("stores the three scope fields and snapshots the job question", () => {
-    const s = as(initialState(), "candidate-anna");
+    const s = withVoice(as(initialState(), "candidate-anna"));
     const job = {
       ...s.jobs[0],
       applicationQuestion: "Opisz wdrożenie wyszukiwania w dokumentach.",
@@ -192,7 +224,7 @@ describe("coherent browser scenario", () => {
     );
   });
   it("falls back to the default question for jobs without one", () => {
-    const s = as(initialState(), "candidate-anna");
+    const s = withVoice(as(initialState(), "candidate-anna"));
     delete s.jobs[0].applicationQuestion;
     const sent = transition(
       s,
@@ -211,7 +243,7 @@ describe("coherent browser scenario", () => {
     expect(sent.applications.at(-1)?.scope?.question).toBe(DEFAULT_APPLICATION_QUESTION);
   });
   it("requires every scope field and a web address for the evidence link", () => {
-    const s = as(initialState(), "candidate-anna");
+    const s = withVoice(as(initialState(), "candidate-anna"));
     const base = {
       type: "submit" as const,
       jobId: s.jobs[0].id,
@@ -246,5 +278,128 @@ describe("coherent browser scenario", () => {
       answer: "Dawny szkic odpowiedzi swobodnej.",
     });
     expect(stateSchema.safeParse(withDraft).success).toBe(true);
+  });
+  it("requires a finished voice follow-up, or an unavailable marker, before sending", () => {
+    const anna = as(initialState(), "candidate-anna");
+    const send = (state: State, own = scope.own) =>
+      transition(
+        state,
+        {
+          type: "submit",
+          jobId: state.jobs[0].id,
+          notes: "",
+          generated: "",
+          answer: "",
+          scope: { ...scope, own },
+          consent: true,
+        },
+        time,
+        "application-anna",
+      );
+    expect(() => send(anna)).toThrow("dopytanie głosowe");
+    const unanswered = voiceSession();
+    delete unanswered.questions[1].acceptedAttempt;
+    delete unanswered.questions[1].outcome;
+    expect(() => send(withVoice(anna, unanswered))).toThrow("dopytanie głosowe");
+    expect(() => send(withVoice(anna), scope.own + " Dopisek po dopytaniu.")).toThrow(
+      "zmienił się",
+    );
+    const sent = send(withVoice(anna));
+    expect(sent.applications.at(-1)?.voice?.questions).toHaveLength(2);
+    expect(sent.drafts).toHaveLength(0);
+    const unavailable = {
+      ...unanswered,
+      questions: [],
+      unavailable: { reason: "permission_denied" as const, at: time },
+    };
+    const marked = send(withVoice(anna, unavailable));
+    expect(marked.applications.at(-1)?.voice?.unavailable?.reason).toBe("permission_denied");
+  });
+  it("keeps the voice session in a draft only while the own-work text is unchanged", () => {
+    const anna = withVoice(as(initialState(), "candidate-anna"));
+    const jobId = anna.jobs[0].id;
+    const draft = (own: string) =>
+      transition(
+        anna,
+        {
+          type: "draft",
+          jobId,
+          notes: "",
+          generated: "",
+          answer: "",
+          scope: { ...scope, own },
+        },
+        time,
+      );
+    expect(draft(scope.own).drafts[0].voice).toBeDefined();
+    expect(draft(scope.own + " Zmiana.").drafts[0].voice).toBeUndefined();
+    const cleared = transition(anna, { type: "voice_session", jobId, session: null }, time);
+    expect(cleared.drafts[0].voice).toBeUndefined();
+  });
+  it("records session events for the facilitator without candidate text", () => {
+    const anna = as(initialState(), "candidate-anna");
+    const next = transition(
+      anna,
+      { type: "session_event", jobId: anna.jobs[0].id, event: "permission_denied" },
+      time,
+      "event-1",
+    );
+    expect(next.sessionEvents).toEqual([
+      {
+        id: "event-1",
+        at: time,
+        candidateId: "candidate-anna",
+        jobId: anna.jobs[0].id,
+        type: "permission_denied",
+      },
+    ]);
+    expect(() =>
+      transition(as(anna, "employer-brightlabs"), {
+        type: "session_event",
+        jobId: anna.jobs[0].id,
+        event: "no_microphone",
+      }),
+    ).toThrow("kandydata");
+  });
+  it("loads saves made before the voice follow-up existed", () => {
+    const old = JSON.parse(JSON.stringify(initialState()));
+    delete old.sessionEvents;
+    const parsed = stateSchema.parse(old);
+    expect(parsed.sessionEvents).toEqual([]);
+    expect(parsed.applications[0].voice).toBeUndefined();
+  });
+  it("purges recordings of closed recruitments and stale orphans only", () => {
+    const now = Date.parse(time);
+    const stored = [
+      { id: "audio-1", at: now },
+      { id: "audio-2", at: now },
+      { id: "orphan-new", at: now - 1000 },
+      { id: "orphan-old", at: now - ORPHAN_AUDIO_GRACE_MS - 1000 },
+    ];
+    const open = submitted();
+    expect(purgeableAudioIds(open, stored, now)).toEqual(["orphan-old"]);
+    for (const stage of ["rejected"] as const) {
+      const closed = transition(
+        as(open, "employer-brightlabs"),
+        { type: "stage", applicationId: "application-anna", stage: "reviewed", note: "" },
+        time,
+      );
+      const done = transition(
+        closed,
+        { type: "stage", applicationId: "application-anna", stage, note: "" },
+        time,
+      );
+      expect(purgeableAudioIds(done, stored, now).sort()).toEqual(
+        ["audio-1", "audio-2", "orphan-old"].sort(),
+      );
+    }
+    const unpublished = structuredClone(open);
+    unpublished.jobs[0].publicationStatus = "hidden";
+    expect(purgeableAudioIds(unpublished, stored, now)).toContain("audio-1");
+    const withdrawn = transition(as(open, "candidate-anna"), {
+      type: "withdraw",
+      applicationId: "application-anna",
+    });
+    expect(purgeableAudioIds(withdrawn, stored, now)).toContain("audio-2");
   });
 });

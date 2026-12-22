@@ -55,6 +55,11 @@ export function SettingsPage() {
           Zmiany są zapisane tylko w tej przeglądarce. Wysłanie linku innej osobie nie przenosi
           Twoich danych. Eksport pozwala przekazać scenariusz lub zachować kopię przed resetem.
         </p>
+        <p>
+          Eksport nie zawiera nagrań z dopytania głosowego. Nagrania zostają w tej przeglądarce do
+          zamknięcia rekrutacji, potem są usuwane, a reset scenariusza usuwa je od razu. Po imporcie
+          w innej przeglądarce widać transkrypcje, ale nagrań nie można odsłuchać.
+        </p>
         <div className="flex flex-wrap gap-3">
           <Button
             variant="outline"
@@ -126,7 +131,13 @@ export function PrivacyPage() {
         <p>
           Profile, aplikacje i ustawienia pozostają w pamięci tej przeglądarki. Aplikacja nie wysyła
           ich do bazy, dostawcy AI ani systemu analitycznego. Plik eksportu zawiera cały lokalny
-          scenariusz, w tym notatki.
+          scenariusz, w tym notatki i transkrypcje dopytania głosowego, ale bez nagrań.
+        </p>
+        <p>
+          Dopytanie głosowe zapisuje nagrania w pamięci tej przeglądarki (IndexedDB). Rekruter i
+          hiring manager mogą je odsłuchać do zamknięcia rekrutacji, potem nagrania są usuwane.
+          Rozpoznawanie mowy wykonuje przeglądarka: w Chrome może to robić usługa jej dostawcy, więc
+          dźwięk może opuścić Twój komputer. Nie nagrywaj prawdziwych danych poufnych.
         </p>
         <p>
           Możesz usunąć zmiany przyciskiem „Resetuj scenariusz” w ustawieniach lub wyczyścić dane

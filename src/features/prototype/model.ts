@@ -2,6 +2,15 @@ import { z } from "zod";
 import marketplace from "./data/marketplace.json" with { type: "json" };
 import people from "./data/people.json" with { type: "json" };
 import type { JobWithCompany } from "@/features/jobs/types";
+import {
+  isVoiceComplete,
+  sessionEventSchema,
+  sessionEventTypes,
+  voiceAudioIds,
+  voiceSessionSchema,
+  type SessionEventType,
+  type VoiceSession,
+} from "./voice-schema";
 
 const id = z
   .string()
@@ -147,6 +156,8 @@ const applicationSchema = z
     // Legacy free-text answer; applications sent with the scope form keep it empty.
     answer: text,
     scope: scopeSchema.optional(),
+    // Snapshot of the voice follow-up; absent on applications sent before the step existed.
+    voice: voiceSessionSchema.optional(),
     sourceNotes: text,
     generatedAnswer: text,
     score: z.number().int().min(0).max(100),
@@ -169,6 +180,7 @@ const draftSchema = z.object({
   generated: text,
   answer: text,
   scope: scopeDraftSchema.optional(),
+  voice: voiceSessionSchema.optional(),
 });
 export function applicationQuestion(job: { applicationQuestion?: string }) {
   return job.applicationQuestion?.trim() || DEFAULT_APPLICATION_QUESTION;
@@ -183,6 +195,8 @@ export const stateSchema = z
     applications: z.array(applicationSchema).max(2000),
     saved: z.array(z.object({ candidateId: id, jobId: id })).max(5000),
     drafts: z.array(draftSchema).max(1000),
+    // Session data for the facilitator; contains no candidate text.
+    sessionEvents: z.array(sessionEventSchema).max(500).default([]),
   })
   .superRefine((s, ctx) => {
     const problem = (message: string) => ctx.addIssue({ code: "custom", message });
@@ -227,6 +241,8 @@ export const stateSchema = z
         if (after.at < before.at) problem("Invalid event order");
       }
     }
+    for (const event of s.sessionEvents)
+      if (!candidates.has(event.candidateId)) problem("Invalid session event reference");
     for (const list of [s.saved, s.drafts]) {
       const pairs = new Set<string>();
       for (const item of list) {
@@ -261,6 +277,8 @@ export type Action =
       scope: ScopeDraft;
       consent: boolean;
     }
+  | { type: "voice_session"; jobId: string; session: VoiceSession | null }
+  | { type: "session_event"; jobId: string; event: SessionEventType }
   | { type: "stage"; applicationId: string; stage: Stage; note: string }
   | { type: "withdraw"; applicationId: string }
   | { type: "publish"; job: z.infer<typeof jobSchema> }
@@ -275,6 +293,7 @@ export function initialState(): State {
     applications: [],
     saved: [],
     drafts: [],
+    sessionEvents: [],
   });
   const bob = state.people.find((x) => x.id === "candidate-marek")!;
   const job = state.jobs[0];
@@ -340,9 +359,44 @@ export function transition(
   } else if (action.type === "draft") {
     const p = candidate();
     if (!s.jobs.some((x) => x.id === action.jobId)) fail("Nie znaleziono oferty.");
-    const draft = draftSchema.parse({ candidateId: p.id, ...action });
+    const previous = s.drafts.find((x) => x.candidateId === p.id && x.jobId === action.jobId);
+    // The voice follow-up is saved by its own action; keep it only while it still matches the text.
+    const voice =
+      previous?.voice && previous.voice.basedOn.trim() === action.scope.own.trim()
+        ? previous.voice
+        : undefined;
+    const draft = draftSchema.parse({ candidateId: p.id, ...action, voice });
     s.drafts = s.drafts.filter((x) => !(x.candidateId === p.id && x.jobId === action.jobId));
     s.drafts.push(draft);
+  } else if (action.type === "voice_session") {
+    const p = candidate();
+    if (!s.jobs.some((x) => x.id === action.jobId)) fail("Nie znaleziono oferty.");
+    const session = action.session ? voiceSessionSchema.parse(action.session) : undefined;
+    const previous = s.drafts.find((x) => x.candidateId === p.id && x.jobId === action.jobId);
+    s.drafts = s.drafts.filter((x) => !(x.candidateId === p.id && x.jobId === action.jobId));
+    s.drafts.push(
+      draftSchema.parse({
+        candidateId: p.id,
+        jobId: action.jobId,
+        notes: previous?.notes ?? "",
+        generated: previous?.generated ?? "",
+        answer: previous?.answer ?? "",
+        scope: previous?.scope,
+        voice: session,
+      }),
+    );
+  } else if (action.type === "session_event") {
+    const p = candidate();
+    if (!s.jobs.some((x) => x.id === action.jobId)) fail("Nie znaleziono oferty.");
+    if (!sessionEventTypes.includes(action.event)) fail("Nieznane zdarzenie sesji.");
+    s.sessionEvents.push({
+      id: newId,
+      at: now,
+      candidateId: p.id,
+      jobId: action.jobId,
+      type: action.event,
+    });
+    s.sessionEvents = s.sessionEvents.slice(-500);
   } else if (action.type === "submit") {
     const p = candidate();
     const job = s.jobs.find((x) => x.id === action.jobId && x.publicationStatus === "published");
@@ -350,6 +404,12 @@ export function transition(
     if (!action.consent) fail("Zatwierdź treść i zgodę na przesłanie aplikacji.");
     if (s.applications.some((x) => x.candidateId === p.id && x.jobId === job.id))
       fail("Aplikacja na tę ofertę została już wysłana.");
+    // The follow-up comes from the saved draft, never from the form action.
+    const voice = s.drafts.find((x) => x.candidateId === p.id && x.jobId === job.id)?.voice;
+    if (!voice || !(voice.unavailable || isVoiceComplete(voice)))
+      fail("Ukończ dopytanie głosowe przed wysłaniem aplikacji.");
+    if (voice!.basedOn.trim() !== action.scope.own.trim())
+      fail("Opis „Co zrobiłem sam” zmienił się po dopytaniu. Zacznij dopytanie od nowa.");
     const evidence = action.scope.evidenceUrl.trim();
     // The question is snapshotted from the job, never taken from the form.
     const scope = scopeSchema.parse({
@@ -370,6 +430,7 @@ export function transition(
         cv: p.cv,
         answer: "",
         scope,
+        voice,
         sourceNotes: action.notes,
         generatedAnswer: action.generated,
         score: p.exampleScore,
@@ -414,4 +475,38 @@ export function transition(
     );
   }
   return stateSchema.parse(s);
+}
+
+const CLOSED_STAGES: Stage[] = ["rejected", "withdrawn", "hired"];
+/** Recordings are kept only while the recruitment for the job is open. */
+export function recordingsRetained(
+  state: State,
+  application: { jobId: string; stage: Stage },
+): boolean {
+  const job = state.jobs.find((x) => x.id === application.jobId);
+  return job?.publicationStatus === "published" && !CLOSED_STAGES.includes(application.stage);
+}
+export type StoredAudio = { id: string; at: number };
+export const ORPHAN_AUDIO_GRACE_MS = 10 * 60 * 1000;
+/**
+ * Stored recordings to delete: those of closed recruitments and, after a grace period,
+ * recordings that no draft or application refers to.
+ */
+export function purgeableAudioIds(state: State, stored: StoredAudio[], now = Date.now()): string[] {
+  const keep = new Set<string>();
+  const closed = new Set<string>();
+  for (const application of state.applications)
+    for (const audioId of voiceAudioIds(application.voice))
+      (recordingsRetained(state, application) ? keep : closed).add(audioId);
+  for (const draft of state.drafts) {
+    const open = state.jobs.some(
+      (x) => x.id === draft.jobId && x.publicationStatus === "published",
+    );
+    for (const audioId of voiceAudioIds(draft.voice)) (open ? keep : closed).add(audioId);
+  }
+  return stored
+    .filter((item) =>
+      closed.has(item.id) ? true : !keep.has(item.id) && now - item.at > ORPHAN_AUDIO_GRACE_MS,
+    )
+    .map((item) => item.id);
 }
