@@ -4,6 +4,7 @@ import { ProcessTimeline } from "@/components/process-timeline";
 import { RecordSheet } from "@/components/record-sheet";
 import { CvAttachment } from "./cv-attachment";
 import { MatchScore } from "./match-score";
+import { ScopeView } from "./scope-view";
 import { stageLabels, type Application, type Stage } from "./model";
 
 type RecordEvent = { stage: Stage; at: string; note?: string };
@@ -24,7 +25,15 @@ export function ApplicationRecord({
 }: {
   application: Pick<
     Application,
-    "candidateId" | "candidateName" | "jobTitle" | "stage" | "answer" | "cv" | "score" | "summary"
+    | "candidateId"
+    | "candidateName"
+    | "jobTitle"
+    | "stage"
+    | "answer"
+    | "scope"
+    | "cv"
+    | "score"
+    | "summary"
   >;
   companyName: string;
   audience: "candidate" | "employer";
@@ -69,14 +78,9 @@ export function ApplicationRecord({
           label={candidate ? "Twoja wysłana aplikacja" : "Materiały kandydata"}
           sections={[
             {
-              value: "answer",
-              label: "Odpowiedź",
-              content: (
-                <>
-                  <h3>Przesłana aplikacja</h3>
-                  <p>{application.answer}</p>
-                </>
-              ),
+              value: "scope",
+              label: "Zakres pracy",
+              content: <ScopeView scope={application.scope} legacyAnswer={application.answer} />,
             },
             {
               value: "cv",

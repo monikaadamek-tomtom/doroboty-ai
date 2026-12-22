@@ -11,6 +11,36 @@ const id = z
 const shortText = z.string().trim().min(1).max(200);
 const text = z.string().trim().max(12000);
 export const MIN_APPLICATION_ANSWER_LENGTH = 20;
+export const MIN_SCOPE_FIELD_LENGTH = 20;
+export const DEFAULT_APPLICATION_QUESTION =
+  "Opisz jeden projekt, w którym robiłeś/aś coś podobnego do tej roli. Zaznacz, co zrobiłeś/aś sam/a, a co robili inni.";
+export const scopeFields = ["own", "others", "impact"] as const;
+export type ScopeField = (typeof scopeFields)[number];
+export type ScopeFields = Record<ScopeField, string>;
+const EVIDENCE_URL = /^https?:\/\/[^\s/$.?#][^\s]*$/i;
+export const isEvidenceUrl = (value: string) =>
+  value.trim() === "" || EVIDENCE_URL.test(value.trim());
+const evidenceUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(isEvidenceUrl, { message: "Podaj adres zaczynający się od http:// lub https://" });
+const scopeText = text.pipe(z.string().min(MIN_SCOPE_FIELD_LENGTH));
+export const scopeSchema = z.object({
+  question: text.min(10),
+  own: scopeText,
+  others: scopeText,
+  impact: scopeText,
+  evidenceUrl: evidenceUrl.optional(),
+});
+export const scopeDraftSchema = z.object({
+  own: text,
+  others: text,
+  impact: text,
+  evidenceUrl: z.string().max(500),
+});
+export type Scope = z.infer<typeof scopeSchema>;
+export type ScopeDraft = z.infer<typeof scopeDraftSchema>;
 const companySchema = z.object({
   id,
   slug: id,
@@ -53,6 +83,7 @@ export const jobSchema = z
     verificationStatus: z.enum(["unverified", "editorial", "employer_verified"]),
     sourceBrief: text.optional(),
     generatedDescription: text.optional(),
+    applicationQuestion: text.optional(),
   })
   .refine(
     (job) =>
@@ -104,32 +135,44 @@ export const nextStages: Record<Stage, Stage[]> = {
   withdrawn: [],
   hired: [],
 };
-const applicationSchema = z.object({
-  id,
-  candidateId: id,
-  jobId: id,
-  companyId: id,
-  jobTitle: shortText,
-  candidateName: shortText,
-  cv: text.min(20),
-  answer: text.min(MIN_APPLICATION_ANSWER_LENGTH),
-  sourceNotes: text,
-  generatedAnswer: text,
-  score: z.number().int().min(0).max(100),
-  summary: text,
-  stage: z.enum(stages),
-  events: z
-    .array(z.object({ stage: z.enum(stages), at: z.iso.datetime(), note: text }))
-    .min(1)
-    .max(30),
-});
+const applicationSchema = z
+  .object({
+    id,
+    candidateId: id,
+    jobId: id,
+    companyId: id,
+    jobTitle: shortText,
+    candidateName: shortText,
+    cv: text.min(20),
+    // Legacy free-text answer; applications sent with the scope form keep it empty.
+    answer: text,
+    scope: scopeSchema.optional(),
+    sourceNotes: text,
+    generatedAnswer: text,
+    score: z.number().int().min(0).max(100),
+    summary: text,
+    stage: z.enum(stages),
+    events: z
+      .array(z.object({ stage: z.enum(stages), at: z.iso.datetime(), note: text }))
+      .min(1)
+      .max(30),
+  })
+  .refine(
+    (application) =>
+      application.scope !== undefined || application.answer.length >= MIN_APPLICATION_ANSWER_LENGTH,
+    { path: ["scope"], message: "Aplikacja wymaga zakresu pracy albo dawnej odpowiedzi" },
+  );
 const draftSchema = z.object({
   candidateId: id,
   jobId: id,
   notes: text,
   generated: text,
   answer: text,
+  scope: scopeDraftSchema.optional(),
 });
+export function applicationQuestion(job: { applicationQuestion?: string }) {
+  return job.applicationQuestion?.trim() || DEFAULT_APPLICATION_QUESTION;
+}
 export const stateSchema = z
   .object({
     version: z.literal(1),
@@ -201,13 +244,21 @@ export type Action =
   | { type: "select_person"; id: string | null }
   | { type: "profile"; value: z.infer<typeof profileSchema> }
   | { type: "toggle_saved"; jobId: string }
-  | { type: "draft"; jobId: string; notes: string; generated: string; answer: string }
+  | {
+      type: "draft";
+      jobId: string;
+      notes: string;
+      generated: string;
+      answer: string;
+      scope: ScopeDraft;
+    }
   | {
       type: "submit";
       jobId: string;
       notes: string;
       generated: string;
       answer: string;
+      scope: ScopeDraft;
       consent: boolean;
     }
   | { type: "stage"; applicationId: string; stage: Stage; note: string }
@@ -288,6 +339,7 @@ export function transition(
     else s.saved.push({ candidateId: p.id, jobId: action.jobId });
   } else if (action.type === "draft") {
     const p = candidate();
+    if (!s.jobs.some((x) => x.id === action.jobId)) fail("Nie znaleziono oferty.");
     const draft = draftSchema.parse({ candidateId: p.id, ...action });
     s.drafts = s.drafts.filter((x) => !(x.candidateId === p.id && x.jobId === action.jobId));
     s.drafts.push(draft);
@@ -298,6 +350,15 @@ export function transition(
     if (!action.consent) fail("Zatwierdź treść i zgodę na przesłanie aplikacji.");
     if (s.applications.some((x) => x.candidateId === p.id && x.jobId === job.id))
       fail("Aplikacja na tę ofertę została już wysłana.");
+    const evidence = action.scope.evidenceUrl.trim();
+    // The question is snapshotted from the job, never taken from the form.
+    const scope = scopeSchema.parse({
+      question: applicationQuestion(job),
+      own: action.scope.own,
+      others: action.scope.others,
+      impact: action.scope.impact,
+      ...(evidence ? { evidenceUrl: evidence } : {}),
+    });
     s.applications.push(
       applicationSchema.parse({
         id: newId,
@@ -307,7 +368,8 @@ export function transition(
         jobTitle: job.title,
         candidateName: p.name,
         cv: p.cv,
-        answer: action.answer,
+        answer: "",
+        scope,
         sourceNotes: action.notes,
         generatedAnswer: action.generated,
         score: p.exampleScore,

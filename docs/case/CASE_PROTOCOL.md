@@ -14,7 +14,7 @@ The primary historical outcome is employer continuation after the first conversa
 
 - Interactive records and historical evidence are separate. Reset/import does not rewrite the baseline packet.
 - The baseline packet contains 120 historical synthetic journeys with stable IDs/timestamps, plus stage-safe funnel/outcome columns.
-- Candidates edit application answers directly. Legacy source notes/generated copy remain distinct from approved answers in version-1 saves/imports, hidden in the form and preserved on draft save/submission. New candidate drafts use empty legacy fields. Submitted CV and identity are snapshots.
+- Candidates answer a job question in three scope fields (own work, others' work, what their part changed) and an optional evidence link. Legacy free-text answers and source notes/generated copy stay distinct in version-1 saves/imports; free-text answers are shown as legacy and notes stay hidden. New candidate drafts use empty legacy fields. Submitted CV, identity, question and scope are snapshots. The style assistant is a local simulation, not model evidence.
 - Scenario Match Scores are fixed persona examples, not new assessments or historical text-similarity scores. Do not combine them into one trend.
 - No real CVs or personal data. Role selection does not enforce confidentiality.
 

@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { initialState, transition, stateSchema, type State } from "./model";
+import {
+  DEFAULT_APPLICATION_QUESTION,
+  initialState,
+  transition,
+  stateSchema,
+  type State,
+} from "./model";
 const time = "2026-11-03T10:00:00.000Z";
+const scope = {
+  own: "Zaprojektowałem indeks wyszukiwania i napisałem import dokumentów.",
+  others: "Zespół platformy utrzymywał infrastrukturę, klient dostarczył dokumenty.",
+  impact: "Nie mierzyliśmy, bo wdrożenie ruszyło dopiero w grudniu.",
+  evidenceUrl: "",
+};
 function as(state: State, id: string) {
   return transition(state, { type: "select_person", id });
 }
@@ -13,7 +25,8 @@ function submitted() {
       jobId: s.jobs[0].id,
       notes: "Original notes",
       generated: "Generated copy",
-      answer: "Approved application with sufficient context.",
+      answer: "",
+      scope,
       consent: true,
     },
     time,
@@ -28,7 +41,8 @@ describe("coherent browser scenario", () => {
       jobId: s.jobs[0].id,
       notes: "",
       generated: "",
-      answer: "Approved application with sufficient context.",
+      answer: "",
+      scope,
       consent: false,
     };
     expect(() => transition(s, input, time)).toThrow("Zatwierdź");
@@ -108,6 +122,7 @@ describe("coherent browser scenario", () => {
       notes: "Notes",
       generated: "Output",
       answer: "Edited",
+      scope: { ...scope, own: "Szkic" },
     });
     s = transition(s, { type: "toggle_saved", jobId: s.jobs[1].id });
     expect(s.drafts[0].candidateId).toBe("candidate-anna");
@@ -137,5 +152,99 @@ describe("coherent browser scenario", () => {
     expect(() =>
       transition(state, { type: "publish", job: { ...updated, salaryMin: 500, salaryMax: 1 } }),
     ).toThrow();
+  });
+  it("stores the three scope fields and snapshots the job question", () => {
+    const s = as(initialState(), "candidate-anna");
+    const job = {
+      ...s.jobs[0],
+      applicationQuestion: "Opisz wdrożenie wyszukiwania w dokumentach.",
+    };
+    s.jobs[0] = job;
+    const sent = transition(
+      s,
+      {
+        type: "submit",
+        jobId: job.id,
+        notes: "",
+        generated: "",
+        answer: "",
+        scope: { ...scope, evidenceUrl: " https://example.com/projekt " },
+        consent: true,
+      },
+      time,
+      "application-anna",
+    );
+    const application = sent.applications.at(-1)!;
+    expect(application.answer).toBe("");
+    expect(application.scope).toEqual({
+      question: "Opisz wdrożenie wyszukiwania w dokumentach.",
+      own: scope.own,
+      others: scope.others,
+      impact: scope.impact,
+      evidenceUrl: "https://example.com/projekt",
+    });
+    const edited = transition(as(sent, "employer-brightlabs"), {
+      type: "publish",
+      job: { ...job, applicationQuestion: "Nowe pytanie, które nie dotyczy starej aplikacji." },
+    });
+    expect(edited.applications.at(-1)?.scope?.question).toBe(
+      "Opisz wdrożenie wyszukiwania w dokumentach.",
+    );
+  });
+  it("falls back to the default question for jobs without one", () => {
+    const s = as(initialState(), "candidate-anna");
+    delete s.jobs[0].applicationQuestion;
+    const sent = transition(
+      s,
+      {
+        type: "submit",
+        jobId: s.jobs[0].id,
+        notes: "",
+        generated: "",
+        answer: "",
+        scope,
+        consent: true,
+      },
+      time,
+      "application-anna",
+    );
+    expect(sent.applications.at(-1)?.scope?.question).toBe(DEFAULT_APPLICATION_QUESTION);
+  });
+  it("requires every scope field and a web address for the evidence link", () => {
+    const s = as(initialState(), "candidate-anna");
+    const base = {
+      type: "submit" as const,
+      jobId: s.jobs[0].id,
+      notes: "",
+      generated: "",
+      answer: "",
+      consent: true,
+    };
+    for (const field of ["own", "others", "impact"] as const)
+      expect(() =>
+        transition(s, { ...base, scope: { ...scope, [field]: "Za krótko." } }, time),
+      ).toThrow();
+    expect(() =>
+      transition(s, { ...base, scope: { ...scope, evidenceUrl: "javascript:alert(1)" } }, time),
+    ).toThrow();
+  });
+  it("keeps legacy applications and drafts that only have a free-text answer", () => {
+    const state = initialState();
+    const legacy = state.applications[0];
+    expect(legacy.scope).toBeUndefined();
+    expect(legacy.answer.length).toBeGreaterThan(20);
+    expect(stateSchema.safeParse(state).success).toBe(true);
+    const empty = structuredClone(state);
+    empty.applications[0].answer = "";
+    expect(stateSchema.safeParse(empty).success).toBe(false);
+    const withDraft = structuredClone(state);
+    withDraft.drafts.push({
+      candidateId: "candidate-anna",
+      jobId: withDraft.jobs[1].id,
+      notes: "n",
+      generated: "g",
+      answer: "Dawny szkic odpowiedzi swobodnej.",
+    });
+    expect(stateSchema.safeParse(withDraft).success).toBe(true);
   });
 });

@@ -10,7 +10,19 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { JobCard } from "@/features/jobs/job-card";
 import { ApplicationOfferPreview } from "@/features/jobs/application-offer-preview";
 import { usePrototype } from "./store";
-import { currentPerson, publishedJobs, stageLabels, MIN_APPLICATION_ANSWER_LENGTH } from "./model";
+import {
+  applicationQuestion,
+  currentPerson,
+  isEvidenceUrl,
+  MIN_SCOPE_FIELD_LENGTH,
+  publishedJobs,
+  scopeFields,
+  stageLabels,
+  type ScopeField,
+  type ScopeFields,
+} from "./model";
+import { ScopeAssistant } from "./scope-assistant";
+import { scopeLabels } from "./scope-view";
 import { PageTitle, Empty, NotFound, Notice } from "./shell";
 import { CvAttachment } from "./cv-attachment";
 import { MatchScore } from "./match-score";
@@ -229,6 +241,13 @@ export function SavedPage() {
     </>
   );
 }
+const SCOPE_HINTS: Record<ScopeField, string> = {
+  own: "Opisz własne działania: co dokładnie zaprojektowałeś/aś, napisałeś/aś albo zdecydowałeś/aś. Pisz „zrobiłem” lub „zrobiłam”, a nie „zrobiliśmy”.",
+  others:
+    "Zespół, klient albo dostawca: kto robił resztę i czego Ty nie robiłeś/aś. To pokazuje, gdzie kończy się Twój zakres.",
+  impact:
+    "Kto korzystał z tego, co zrobiłeś/aś, od kiedy i jak to sprawdziłeś/aś. Podaj fakty, o które da się dopytać, a nie procenty bez źródła. Opisz własną część, nie efekt całego projektu. Możesz napisać „nie wiem” albo „nie mierzyliśmy”, z krótkim powodem.",
+};
 export function ApplyPage() {
   const { slug } = useParams();
   const { state, run } = usePrototype();
@@ -238,11 +257,17 @@ export function ApplyPage() {
   const draft = state.drafts.find((x) => x.jobId === job?.id && x.candidateId === person.id);
   const notes = draft?.notes ?? "";
   const generated = draft?.generated ?? "";
-  const [answer, setAnswer] = useState(draft?.answer ?? "");
+  // A draft saved with the former free-text form keeps its answer; it is shown only for reference.
+  const legacyAnswer = draft?.answer ?? "";
+  const [fields, setFields] = useState<ScopeFields>({
+    own: draft?.scope?.own ?? "",
+    others: draft?.scope?.others ?? "",
+    impact: draft?.scope?.impact ?? "",
+  });
+  const [evidenceUrl, setEvidenceUrl] = useState(draft?.scope?.evidenceUrl ?? "");
   const [consent, setConsent] = useState(false);
   const [message, setMessage] = useState("");
   const [attempted, setAttempted] = useState(false);
-  const answerInput = useRef<HTMLTextAreaElement>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
   const submittedOnce = useRef(false);
   const [submitted, setSubmitted] = useState(false);
@@ -253,8 +278,12 @@ export function ApplyPage() {
     const timeout = window.setTimeout(() => navigate("/app/aplikacje?wyslano=1"), delay);
     return () => window.clearTimeout(timeout);
   }, [submitted, navigate]);
-  const answerLength = answer.trim().length;
-  const answerInvalid = attempted && answerLength < MIN_APPLICATION_ANSWER_LENGTH;
+  const fieldLength = (field: ScopeField) => fields[field].trim().length;
+  const fieldInvalid = (field: ScopeField) =>
+    attempted && fieldLength(field) < MIN_SCOPE_FIELD_LENGTH;
+  const urlInvalid = attempted && !isEvidenceUrl(evidenceUrl);
+  const question = job ? applicationQuestion(job) : "";
+  const scopeDraft = { ...fields, evidenceUrl };
   const consentInvalid = attempted && !consent;
   if (!job) return <NotFound />;
   const existing = state.applications.find(
@@ -273,15 +302,26 @@ export function ApplyPage() {
     e.preventDefault();
     if (submittedOnce.current) return;
     setAttempted(true);
-    if (answerLength < MIN_APPLICATION_ANSWER_LENGTH) {
-      answerInput.current?.focus();
+    const invalid = scopeFields.find((field) => fieldLength(field) < MIN_SCOPE_FIELD_LENGTH);
+    if (invalid || !isEvidenceUrl(evidenceUrl)) {
+      document.getElementById(invalid ? `scope-${invalid}` : "scope-evidence")?.focus();
       return;
     }
     if (!consent) {
       document.getElementById("application-consent")?.focus();
       return;
     }
-    if (run({ type: "submit", jobId: job!.id, notes, generated, answer, consent })) {
+    if (
+      run({
+        type: "submit",
+        jobId: job!.id,
+        notes,
+        generated,
+        answer: legacyAnswer,
+        scope: scopeDraft,
+        consent,
+      })
+    ) {
       submittedOnce.current = true;
       setSubmitted(true);
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -296,7 +336,7 @@ export function ApplyPage() {
       <BackLink to={`/oferty/${job.slug}`}>Wróć do oferty</BackLink>
       <header className="application-header">
         <h1>Aplikuj na ofertę</h1>
-        <p>Sprawdź ofertę i opowiedz, dlaczego pasujesz do tej roli.</p>
+        <p>Sprawdź ofertę i opisz, co zrobiłeś w podobnym projekcie.</p>
       </header>
       <div className="application-layout">
         <ApplicationOfferPreview job={job} />
@@ -324,33 +364,94 @@ export function ApplyPage() {
           </section>
           <section
             className="application-form-section application-answer"
-            aria-label="Odpowiedź do aplikacji"
+            aria-labelledby="application-scope-title"
           >
-            <Field label="Dlaczego pasujesz do tej roli?">
-              <Textarea
-                disabled={submitted}
-                ref={answerInput}
-                required
-                minLength={MIN_APPLICATION_ANSWER_LENGTH}
-                maxLength={12000}
-                aria-invalid={answerInvalid || undefined}
-                aria-describedby="application-answer-help"
-                value={answer}
-                onChange={(e) => {
-                  setAnswer(e.target.value);
-                  setConsent(false);
-                }}
-              />
-            </Field>
-            <p
-              id="application-answer-help"
-              role={answerInvalid ? "alert" : undefined}
-              className={answerInvalid ? "error-message" : "text-sm text-muted-foreground"}
-            >
-              {answerInvalid
-                ? `Odpowiedź jest za krótka. Wpisz co najmniej ${MIN_APPLICATION_ANSWER_LENGTH} znaków (obecnie: ${answerLength}).`
-                : `Minimum ${MIN_APPLICATION_ANSWER_LENGTH} znaków. Obecnie: ${answerLength}.`}
+            <h3 id="application-scope-title">Zakres Twojej pracy</h3>
+            <p className="application-question">
+              <span className="application-question-label">Pytanie od rekrutera</span>
+              {question}
             </p>
+            <p className="application-help">
+              Pytanie przygotowane z pomocą AI i zatwierdzone przez rekrutera.
+            </p>
+            {legacyAnswer && !draft?.scope && (
+              <details className="application-legacy">
+                <summary>Wcześniejsza wersja szkicu</summary>
+                <p>{legacyAnswer}</p>
+              </details>
+            )}
+            {scopeFields.map((field) => (
+              <div className="application-scope-field" key={field}>
+                <Field label={scopeLabels[field]}>
+                  <Textarea
+                    id={`scope-${field}`}
+                    disabled={submitted}
+                    required
+                    minLength={MIN_SCOPE_FIELD_LENGTH}
+                    maxLength={12000}
+                    aria-invalid={fieldInvalid(field) || undefined}
+                    aria-describedby={`scope-${field}-hint scope-${field}-help`}
+                    value={fields[field]}
+                    onChange={(e) => {
+                      setFields({ ...fields, [field]: e.target.value });
+                      setConsent(false);
+                    }}
+                  />
+                </Field>
+                <p id={`scope-${field}-hint`} className="application-help">
+                  {SCOPE_HINTS[field]}
+                </p>
+                <p
+                  id={`scope-${field}-help`}
+                  role={fieldInvalid(field) ? "alert" : undefined}
+                  className={
+                    fieldInvalid(field) ? "error-message" : "text-sm text-muted-foreground"
+                  }
+                >
+                  {fieldInvalid(field)
+                    ? `To pole jest za krótkie. Wpisz co najmniej ${MIN_SCOPE_FIELD_LENGTH} znaków (obecnie: ${fieldLength(field)}).`
+                    : `Minimum ${MIN_SCOPE_FIELD_LENGTH} znaków. Obecnie: ${fieldLength(field)}.`}
+                </p>
+              </div>
+            ))}
+            <div className="application-scope-field">
+              <Field label="Link lub próbka pracy (opcjonalnie)">
+                <Input
+                  id="scope-evidence"
+                  type="url"
+                  inputMode="url"
+                  disabled={submitted}
+                  maxLength={500}
+                  placeholder="https://"
+                  aria-invalid={urlInvalid || undefined}
+                  aria-describedby="scope-evidence-help"
+                  value={evidenceUrl}
+                  onChange={(e) => {
+                    setEvidenceUrl(e.target.value);
+                    setConsent(false);
+                  }}
+                />
+              </Field>
+              <p
+                id="scope-evidence-help"
+                role={urlInvalid ? "alert" : undefined}
+                className={urlInvalid ? "error-message" : "application-help"}
+              >
+                {urlInvalid
+                  ? "Podaj adres zaczynający się od http:// lub https://."
+                  : "Link do pracy, próbka projektu albo strona, na której da się sprawdzić Twój wkład. Nie jest wymagany od każdego."}
+              </p>
+            </div>
+            <ScopeAssistant
+              value={fields}
+              question={question}
+              evidenceUrl={evidenceUrl}
+              disabled={submitted}
+              onApply={(next) => {
+                setFields(next);
+                setConsent(false);
+              }}
+            />
           </section>
           <div className="application-form-section application-submit">
             <label className="application-consent">
@@ -364,7 +465,8 @@ export function ApplyPage() {
                 aria-label="Zatwierdzam treść i przesłanie aplikacji"
               />
               <span>
-                Zatwierdzam treść aplikacji i przesłanie profilu oraz przykładowego CV pracodawcy.
+                Zatwierdzam treść trzech pól zakresu pracy i przesłanie profilu oraz przykładowego
+                CV pracodawcy.
               </span>
             </label>
             {consentInvalid && (
@@ -387,7 +489,16 @@ export function ApplyPage() {
                 disabled={submitted}
                 variant="outline"
                 onClick={() => {
-                  if (run({ type: "draft", jobId: job.id, notes, generated, answer }))
+                  if (
+                    run({
+                      type: "draft",
+                      jobId: job.id,
+                      notes,
+                      generated,
+                      answer: legacyAnswer,
+                      scope: scopeDraft,
+                    })
+                  )
                     setMessage("Szkic został zapisany.");
                 }}
               >
