@@ -8,7 +8,7 @@ All data lives in each visitor's browser (localStorage and, for voice recordings
 
 1. Release only a commit on `main` whose GitHub Actions `CI` run passed. Record the commit SHA.
 2. Locally, on that commit with Node 24: `npm ci`, then `./scripts/verify`. Record the result. Browser checks need an already provisioned Playwright Chromium.
-3. Provider configuration (Vercel, verify at first deployment): framework preset Vite, install command `npm ci`, build command `npm run build`, output directory `dist`, Node.js 24. No environment variables or rewrites are needed: hash routes work on plain static hosting.
+3. Provider configuration (Vercel, verify at first deployment): framework preset Vite, install command `npm ci`, build command `npm run build`, output directory `dist`. The Node.js version comes from `engines` in `package.json` (`24.x`, the version of `.nvmrc` and CI): Vercel ignores its own Node.js Version project setting when `engines` is present (its build log warns about it), so change the version in `package.json`, not in the dashboard. Check the first lines of the build log for the Node.js version. No environment variables or rewrites are needed: hash routes work on plain static hosting.
 4. Publish that commit. Record the deployment URL, the deployment ID shown by the provider and the commit SHA together, for example in the release report. Do not treat a build that succeeded as a verified release; run the smoke test.
 5. Analytics, if added later, must keep its project key out of source control unless it is a public client key meant for the browser, and must be configured per environment.
 
@@ -75,6 +75,7 @@ Signal that a limit is reached: Vercel states that it can pause a Hobby team tha
 
 Notes from the first release:
 
+- The first two deployments were built on Node.js 26.x, because `engines` then allowed `>=24 <27` and overrode the project setting; CI used 24. `engines` was pinned to `24.x` afterwards.
 - The per-deployment address (`doroboty-<id>-<team>.vercel.app`) redirects to a Vercel login because Deployment Protection is on. Only the production address is public; use it for the smoke test.
 - To prove which commit is served without a dashboard, fetch the main script from the page and look for the 12-character commit prefix (the build ID shown in the diagnostic report).
 - The browser journeys can be run against a deployment with a separate Playwright configuration kept outside the repository; tests that treat every `https://` request as external need the host's own origin excluded.
