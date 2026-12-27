@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { initialState } from "../../src/features/prototype/model";
 import { STORAGE_KEY } from "../../src/features/prototype/storage";
@@ -7,15 +7,89 @@ async function choose(page: Page, name: string) {
   await page.goto("/#/auth/sign-in");
   await page.getByRole("button", { name: `Wejdź jako ${name}`, exact: true }).click();
 }
+const scope = {
+  own: "Zaprojektowałam proces automatyzacji i sama przeprowadziłam badania z użytkownikami.",
+  others: "Zespół inżynierów zbudował integrację, a klient dostarczył dane do testów.",
+  impact: "Nie mierzyliśmy, bo wdrożenie ruszyło dopiero w grudniu.",
+};
+const scopeLabels = {
+  own: "Co zrobiłem sam",
+  others: "Co robili inni",
+  impact: "Co zmieniła moja część",
+};
+async function fillScope(root: Page | Locator, values: Partial<typeof scope> = {}) {
+  const merged = { ...scope, ...values };
+  for (const field of ["own", "others", "impact"] as const)
+    await root.getByRole("textbox", { name: scopeLabels[field], exact: true }).fill(merged[field]);
+}
+const consentName = "Zatwierdzam treść i przesłanie aplikacji";
+// The browser's speech recognizer is replaced by a stub that returns the next queued text.
+const SPEECH_ANSWER =
+  "W marcu 2025 pracowałem z Anną z zespołu platformy i przekazałem jej konfigurację indeksu po trzech tygodniach testów w Elasticsearch";
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript((fallback) => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__speech = [];
+    class FakeRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      onresult: ((event: unknown) => void) | null = null;
+      onerror: ((event: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {}
+      abort() {}
+      stop() {
+        const queue = w.__speech as string[];
+        const text = queue.length ? queue.shift()! : fallback;
+        setTimeout(
+          () => {
+            if (text)
+              this.onresult?.({
+                resultIndex: 0,
+                results: [{ 0: { transcript: text }, isFinal: true, length: 1 }],
+              });
+            this.onend?.();
+          },
+          (w.__stopDelay as number | undefined) ?? 30,
+        );
+      }
+    }
+    w.SpeechRecognition = FakeRecognition;
+  }, SPEECH_ANSWER);
+});
+async function queueSpeech(page: Page, answers: string[]) {
+  await page.evaluate((list) => {
+    (window as unknown as { __speech: string[] }).__speech.push(...list);
+  }, answers);
+}
+async function recordAnswer(page: Page) {
+  const section = page.locator("#voice-followup");
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await page.waitForTimeout(300);
+  await section.getByRole("button", { name: "Zatrzymaj nagranie", exact: true }).click();
+}
+async function completeVoice(page: Page) {
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  for (let i = 0; i < 8 && !(await section.locator(".voice-complete").isVisible()); i++) {
+    await recordAnswer(page);
+    await section.getByRole("button", { name: "Przyjmij tę odpowiedź", exact: true }).click();
+    await expect(
+      section
+        .locator(".voice-complete")
+        .or(section.getByRole("button", { name: "Nagraj odpowiedź (próba 1 z 3)" })),
+    ).toBeVisible();
+  }
+  await expect(section.locator(".voice-complete")).toBeVisible();
+}
 async function application(page: Page) {
   await choose(page, "Anna Kowalska");
   await page.goto("/#/aplikuj/ai-product-manager");
-  await page
-    .getByLabel("Dlaczego pasujesz do tej roli?")
-    .fill(
-      "Zaprojektowałam proces automatyzacji i przeprowadziłam badania użytkowników. Wynik: krótszy czas obsługi zgłoszeń o 30%.",
-    );
-  await page.getByRole("checkbox").check();
+  await fillScope(page);
+  await completeVoice(page);
+  await page.getByRole("checkbox", { name: consentName }).check();
   await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
 }
 
@@ -28,7 +102,8 @@ for (const [name, filename] of [
   }) => {
     const external: string[] = [];
     page.on("request", (request) => {
-      if (!request.url().startsWith("http://127.0.0.1:3106")) external.push(request.url());
+      if (!/^(http:\/\/127\.0\.0\.1:3106|blob:|data:)/.test(request.url()))
+        external.push(request.url());
     });
     await choose(page, name);
     await page.goto("/#/app/profil");
@@ -62,10 +137,9 @@ for (const [name, filename] of [
       "target",
       "_blank",
     );
-    await page
-      .getByLabel("Dlaczego pasujesz do tej roli?")
-      .fill("Mam doświadczenie w rozwoju produktów i automatyzacji obsługi zgłoszeń.");
-    await page.getByRole("checkbox").check();
+    await fillScope(page);
+    await completeVoice(page);
+    await page.getByRole("checkbox", { name: consentName }).check();
     await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
     await page.getByRole("link", { name: "AI Operations Specialist", exact: true }).click();
     await page.getByRole("tab", { name: "CV", exact: true }).click();
@@ -117,21 +191,23 @@ test("published job → saved offer/draft → submitted application → employer
   await page.getByRole("link", { name: "Product Designer do automatyzacji", exact: true }).click();
   await page.getByRole("button", { name: "Zapisz ofertę", exact: true }).click();
   await page.getByRole("link", { name: "Aplikuj", exact: true }).click();
-  const answer = page.getByLabel("Dlaczego pasujesz do tej roli?");
-  const draftAnswer =
-    "Przeprowadziłam badania z użytkownikami i wdrożyłam automatyzację. Czas obsługi skrócił się o 30%.";
+  const own = page.getByRole("textbox", { name: scopeLabels.own, exact: true });
   await expect(page.getByLabel("Twoje notatki do aplikacji (opcjonalnie)")).toHaveCount(0);
+  await expect(page.getByLabel("Dlaczego pasujesz do tej roli?")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Przygotuj propozycję z AI" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Użyj propozycji" })).toHaveCount(0);
-  await answer.fill(draftAnswer);
+  await fillScope(page);
+  await completeVoice(page);
   await page.getByRole("button", { name: "Zapisz szkic" }).click();
-  await expect(page.getByRole("status")).toHaveText("Szkic został zapisany.");
+  await expect(page.getByRole("status").filter({ hasText: "Szkic" })).toHaveText(
+    "Szkic został zapisany.",
+  );
   expect(
     await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).drafts.at(-1), STORAGE_KEY),
-  ).toMatchObject({ notes: "", generated: "", answer: draftAnswer });
+  ).toMatchObject({ notes: "", generated: "", answer: "", scope: { ...scope, evidenceUrl: "" } });
   await page.reload();
-  await expect(answer).toHaveValue(draftAnswer);
-  await page.getByRole("checkbox").check();
+  await expect(own).toHaveValue(scope.own);
+  await page.getByRole("checkbox", { name: consentName }).check();
   await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
   await expect(page.getByText("Aplikacja została wysłana.", { exact: false })).toBeVisible();
   await page.reload();
@@ -144,6 +220,12 @@ test("published job → saved offer/draft → submitted application → employer
   await page
     .getByLabel("Notatka rekrutacyjna (widoczna pracodawcy)")
     .fill("Notatka pracodawcy — tylko panel firmy.");
+  const scopePanel = page.getByRole("tabpanel", { name: "Zakres pracy", exact: true });
+  await expect(page.getByRole("tab", { name: "Odpowiedź", exact: true })).toHaveCount(0);
+  await expect(scopePanel).toContainText("Pytanie do kandydata");
+  await expect(scopePanel).toContainText(scope.own);
+  await expect(scopePanel).toContainText(scope.others);
+  await expect(scopePanel).toContainText(scope.impact);
   await page.getByRole("button", { name: "W przeglądzie", exact: true }).click();
   for (const label of ["Zaproszenie na rozmowę", "Pierwsza rozmowa odbyta", "Kolejny etap"])
     await page.getByRole("button", { name: label, exact: true }).click();
@@ -319,30 +401,57 @@ test("application submission explains short answers and missing approval without
 }) => {
   await choose(page, "Anna Kowalska");
   await page.goto("/#/aplikuj/ai-product-manager");
-  const answer = page.getByLabel("Dlaczego pasujesz do tej roli?");
+  const own = page.getByRole("textbox", { name: scopeLabels.own, exact: true });
+  const impact = page.getByRole("textbox", { name: scopeLabels.impact, exact: true });
   const send = page.getByRole("button", { name: "Wyślij aplikację", exact: true });
-  await answer.fill("krótka odpowiedź");
-  await page.getByRole("checkbox").check();
+  await expect(page.getByText("W tej roli chodzi o poprowadzenie produktu")).toBeVisible();
+  await fillScope(page, { own: "krótka odpowiedź" });
+  await page.getByRole("checkbox", { name: consentName }).check();
   await expect(send).toBeEnabled();
   await send.click();
-  await expect(page.getByRole("alert")).toContainText("Odpowiedź jest za krótka");
-  await expect(answer).toBeFocused();
-  await expect(answer).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("checkbox")).toBeChecked();
-  await expect(answer).toHaveValue("krótka odpowiedź");
-  await answer.fill("Moje doświadczenie pasuje do odpowiedzialności opisanej w tej ofercie.");
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(page.getByRole("alert")).toContainText("To pole jest za krótkie");
+  await expect(own).toBeFocused();
+  await expect(own).toHaveAttribute("aria-invalid", "true");
+  await expect(impact).not.toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("checkbox", { name: consentName })).toBeChecked();
+  await expect(own).toHaveValue("krótka odpowiedź");
+  await impact.fill("za krótko");
+  await own.fill(scope.own);
+  await send.click();
+  await expect(impact).toBeFocused();
+  // Editing a field withdraws approval, so the approval message is also shown.
+  await expect(page.locator("#scope-impact-help")).toContainText("To pole jest za krótkie");
+  const link = page.getByRole("textbox", {
+    name: "Link lub próbka pracy (opcjonalnie)",
+    exact: true,
+  });
+  await impact.fill(scope.impact);
+  await link.fill("nie-adres");
+  await send.click();
+  await expect(link).toBeFocused();
+  await expect(page.locator("#scope-evidence-help")).toHaveText(
+    "Podaj adres zaczynający się od http:// lub https://.",
+  );
+  await link.fill("");
+  await send.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Dokończ dopytanie głosowe" })).toHaveText(
+    "Dokończ dopytanie głosowe przed wysłaniem aplikacji.",
+  );
+  await expect(page.locator("#voice-followup")).toBeFocused();
+  await completeVoice(page);
   await send.click();
   await expect(page.getByRole("alert")).toHaveText(
     "Zatwierdź treść aplikacji i jej przesłanie pracodawcy.",
   );
-  await expect(page.getByRole("checkbox")).toBeFocused();
-  await page.getByRole("checkbox").check();
+  await expect(page.getByRole("checkbox", { name: consentName })).toBeFocused();
+  await page.getByRole("checkbox", { name: consentName }).check();
   await send.click();
   await expect(page.getByText("Aplikacja została wysłana.", { exact: false })).toBeVisible();
 });
 
 for (const width of [1440, 375]) {
-  test(`legacy application draft stays compatible without notes or AI controls at ${width}px`, async ({
+  test(`legacy application draft stays compatible with the scope form and hides notes at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -368,9 +477,12 @@ for (const width of [1440, 375]) {
     await page.goto(`/#/aplikuj/${job.slug}`);
     await page.reload();
     const form = page.locator("main form");
-    const answer = page.getByLabel("Dlaczego pasujesz do tej roli?");
-    await expect(answer).toHaveValue(draft.answer);
-    await expect(form.getByRole("textbox")).toHaveCount(1);
+    const own = page.getByRole("textbox", { name: scopeLabels.own, exact: true });
+    const legacyDraft = form.locator("details.application-legacy");
+    await expect(legacyDraft).toContainText(draft.answer);
+    await expect(page.getByLabel("Dlaczego pasujesz do tej roli?")).toHaveCount(0);
+    await expect(own).toHaveValue("");
+    await expect(form.getByRole("textbox")).toHaveCount(4);
     await expect(page.getByLabel("Twoje notatki do aplikacji (opcjonalnie)")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Przygotuj propozycję z AI" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Użyj propozycji" })).toHaveCount(0);
@@ -379,7 +491,7 @@ for (const width of [1440, 375]) {
     await expect(page.locator("main")).not.toContainText(draft.generated);
     const cvSection = form.getByRole("region", { name: "Twoje CV", exact: true });
     await expect(cvSection).toBeVisible();
-    await expect(answer).toBeVisible();
+    await expect(own).toBeVisible();
     expect(
       await cvSection.evaluate((element) =>
         Boolean(
@@ -388,37 +500,35 @@ for (const width of [1440, 375]) {
         ),
       ),
     ).toBe(true);
-    await answer.focus();
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("checkbox")).toBeFocused();
+    await fillScope(page);
+    const checkbox = page.getByRole("checkbox", { name: consentName });
+    await checkbox.focus();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Wyślij aplikację", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Zapisz szkic", exact: true })).toBeFocused();
-    const editedAnswer = "Moja poprawiona odpowiedź opisuje doświadczenie potrzebne w tej roli.";
-    await answer.fill(editedAnswer);
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("status")).toHaveText("Szkic został zapisany.");
+    await expect(page.getByRole("status").filter({ hasText: "Szkic" })).toHaveText(
+      "Szkic został zapisany.",
+    );
     expect(
       await page.evaluate(
         (key) => JSON.parse(localStorage.getItem(key)!).drafts.at(-1),
         STORAGE_KEY,
       ),
-    ).toEqual({ ...draft, answer: editedAnswer });
+    ).toEqual({ ...draft, scope: { ...scope, evidenceUrl: "" } });
     await page.reload();
-    await expect(answer).toHaveValue(editedAnswer);
+    await expect(own).toHaveValue(scope.own);
+    await expect(legacyDraft).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
     await page.screenshot({
-      path: `artifacts/application-simplified-${width}.png`,
+      path: `artifacts/application-scope-${width}.png`,
       fullPage: true,
     });
-    await answer.focus();
-    await page.keyboard.press("Tab");
+    await completeVoice(page);
+    await checkbox.focus();
     await page.keyboard.press("Space");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
@@ -431,15 +541,81 @@ for (const width of [1440, 375]) {
     ).toMatchObject({
       sourceNotes: draft.notes,
       generatedAnswer: draft.generated,
-      answer: editedAnswer,
+      // The legacy answer is preserved on the application but not rendered next to the scope.
+      answer: draft.answer,
+      scope,
     });
     await page.reload();
     await page.getByRole("link", { name: job.title, exact: true }).click();
-    await expect(page.locator("main")).toContainText(editedAnswer);
+    await expect(page.locator("main")).toContainText(scope.own);
+    await expect(page.locator("main")).not.toContainText(draft.answer);
     await expect(page.locator("main")).not.toContainText(draft.notes);
     await expect(page.locator("main")).not.toContainText(draft.generated);
   });
 }
+
+test("style assistant shows each change, keeps the candidate in control and the recruiter reads the three fields", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const form = page.getByRole("form", { name: "Twoja aplikacja", exact: true });
+  const own = form.getByRole("textbox", { name: scopeLabels.own, exact: true });
+  const messy = {
+    own: "zaprojektowałam proces  automatyzacji , przeprowadziłam badania z użytkownikami",
+    others: "zespół zbudował integrację. klient dostarczył dane do testów",
+    impact: "nie mierzyliśmy, bo wdrożenie ruszyło dopiero w grudniu",
+  };
+  await fillScope(form, messy);
+  const propose = form.getByRole("button", { name: "Popraw styl i porządek", exact: true });
+  await propose.click();
+  const changes = form.getByRole("list", { name: "Proponowane zmiany" }).getByRole("listitem");
+  expect(await changes.count()).toBeGreaterThan(2);
+  // Nothing is applied until the candidate decides.
+  await expect(own).toHaveValue(messy.own);
+  await expect(form.getByRole("heading", { name: "Tak zobaczy to firma" })).toBeVisible();
+  await expect(form.locator(".scope-preview")).toContainText(messy.others);
+  const accept = form.getByRole("button", { name: /^Akceptuj zmianę w polu Co zrobiłem sam/ });
+  await accept.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(accept.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(accept.first()).toBeFocused();
+  const rejectOthers = form.getByRole("button", { name: /^Odrzuć zmianę w polu Co robili inni/ });
+  for (let i = 0; i < (await rejectOthers.count()); i++) await rejectOthers.nth(i).click();
+  await form.getByRole("button", { name: /^Zastosuj zaakceptowane/ }).click();
+  await expect(propose).toBeFocused();
+  await expect(own).not.toHaveValue(messy.own);
+  await expect(form.getByRole("textbox", { name: scopeLabels.others, exact: true })).toHaveValue(
+    messy.others,
+  );
+  await expect(form.getByRole("checkbox", { name: consentName })).not.toBeChecked();
+  // A proposal expires when the text changes afterwards.
+  await propose.click();
+  await own.fill("Zmieniony tekst własnej pracy w projekcie automatyzacji.");
+  await expect(form.getByRole("status").filter({ hasText: "wygasła" })).toBeVisible();
+  await expect(form.getByRole("list", { name: "Proponowane zmiany" })).toHaveCount(0);
+  const accessibility = await new AxeBuilder({ page }).include(".application-page").analyze();
+  expect(accessibility.violations).toEqual([]);
+  await fillScope(form);
+  await completeVoice(page);
+  await form.getByRole("checkbox", { name: consentName }).check();
+  await form.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
+  await expect(page.getByText("Aplikacja została wysłana.", { exact: false })).toBeVisible();
+  await choose(page, "Karolina Wiśniewska");
+  await page.goto("/#/app/kandydaci");
+  await page.getByRole("link", { name: "Anna Kowalska", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "Zakres pracy", exact: true });
+  await expect(page.getByRole("tab", { name: "Odpowiedź", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("term")).toHaveText([
+    scopeLabels.own,
+    scopeLabels.others,
+    scopeLabels.impact,
+    "Link lub próbka",
+  ]);
+  await expect(panel).toContainText("W tej roli chodzi o poprowadzenie produktu");
+  await expect(panel).toContainText(scope.own);
+  await expect(panel).toContainText("Nie podano");
+});
 
 test("legacy dark preference keeps scenario data and renders the light interface", async ({
   page,
@@ -698,9 +874,11 @@ test("process sheet keeps notes across keyboard tabs and saves stage history wit
   await expect(page.getByRole("link", { name: "Pobierz CV (PDF)", exact: true })).toHaveCount(0);
   const text = "Dopytać o decyzje dotyczące automatyzacji obsługi.";
   await note.fill(text);
-  const answer = page.getByRole("tab", { name: "Odpowiedź", exact: true });
+  const answer = page.getByRole("tab", { name: "Zakres pracy", exact: true });
   const cv = page.getByRole("tab", { name: "CV", exact: true });
   await answer.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Dopytanie głosowe", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(cv).toBeFocused();
   await expect(cv).toHaveAttribute("aria-selected", "true");
@@ -719,8 +897,8 @@ test("process sheet keeps notes across keyboard tabs and saves stage history wit
   );
   await page.keyboard.press("Home");
   await expect(answer).toBeFocused();
-  await expect(page.getByRole("tabpanel", { name: "Odpowiedź", exact: true })).toContainText(
-    "Przesłana aplikacja",
+  await expect(page.getByRole("tabpanel", { name: "Zakres pracy", exact: true })).toContainText(
+    "Odpowiedź z dawnego formularza",
   );
   await expect(note).toHaveValue(text);
   await expect(preview).toHaveCount(0);
@@ -786,8 +964,8 @@ test("process sheet renders custom snapshots and long content on narrow screens"
       }),
     ).toBe(true);
   }
-  await page.getByRole("tab", { name: "Odpowiedź", exact: true }).click();
-  await expect(page.getByRole("tabpanel", { name: "Odpowiedź", exact: true })).toContainText(
+  await page.getByRole("tab", { name: "Zakres pracy", exact: true }).click();
+  await expect(page.getByRole("tabpanel", { name: "Zakres pracy", exact: true })).toContainText(
     record.answer,
   );
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -810,16 +988,16 @@ for (const width of [1280, 390]) {
     await expect(offer).toContainText("BrightLabs");
     await expect(offer).toContainText("Hybrydowo");
     const form = page.getByRole("form", { name: "Twoja aplikacja", exact: true });
-    const answer = form.getByLabel("Dlaczego pasujesz do tej roli?");
+    const answer = form.getByRole("textbox", { name: scopeLabels.own, exact: true });
     const text = "Prowadziłam badania i wdrożenie automatyzacji obsługi zgłoszeń w produkcie B2B.";
-    await answer.fill(text);
-    await form.getByRole("checkbox").check();
+    await fillScope(form, { own: text });
+    await form.getByRole("checkbox", { name: consentName }).check();
     const description = offer.locator("summary");
     await description.focus();
     await page.keyboard.press("Enter");
     await expect(offer.locator("[data-job-description]")).toBeVisible();
     await expect(answer).toHaveValue(text);
-    await expect(form.getByRole("checkbox")).toBeChecked();
+    await expect(form.getByRole("checkbox", { name: consentName })).toBeChecked();
     await page.keyboard.press("Enter");
     await expect(offer.locator("[data-job-description]")).toBeHidden();
     await expect(form.getByRole("region", { name: "Twoje CV", exact: true })).toContainText(
@@ -832,7 +1010,7 @@ for (const width of [1280, 390]) {
     await form.getByRole("button", { name: "Zapisz szkic", exact: true }).click();
     await page.reload();
     await expect(answer).toHaveValue(text);
-    await expect(form.getByRole("checkbox")).not.toBeChecked();
+    await expect(form.getByRole("checkbox", { name: consentName })).not.toBeChecked();
     const accessibility = await new AxeBuilder({ page }).include(".application-page").analyze();
     expect(accessibility.violations).toEqual([]);
   });
@@ -845,19 +1023,18 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await page.emulateMedia({ reducedMotion });
     await choose(page, "Anna Kowalska");
     await page.goto("/#/aplikuj/ai-product-manager");
-    const answer = page.getByLabel("Dlaczego pasujesz do tej roli?");
+    const answer = page.getByRole("textbox", { name: scopeLabels.own, exact: true });
     await answer.fill("krótko");
     await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
     await expect(
-      page.getByRole("alert").filter({ hasText: "Odpowiedź jest za krótka" }),
-    ).toContainText("Odpowiedź jest za krótka");
+      page.getByRole("alert").filter({ hasText: "To pole jest za krótkie" }).first(),
+    ).toContainText("To pole jest za krótkie");
     await expect(page.locator(".confetti-burst")).toHaveCount(0);
-    await answer.fill(
-      "Prowadziłam badania użytkowników i wdrożenie automatyzacji procesu obsługi.",
-    );
+    await fillScope(page);
+    await completeVoice(page);
     await page.getByRole("button", { name: "Zapisz szkic", exact: true }).click();
     await expect(page.locator(".confetti-burst")).toHaveCount(0);
-    await page.getByRole("checkbox").check();
+    await page.getByRole("checkbox", { name: consentName }).check();
     await page.clock.install({ time: new Date("2026-11-03T10:00:00Z") });
     await page.clock.pauseAt(new Date("2026-11-03T10:00:01Z"));
     await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
@@ -927,7 +1104,9 @@ test("candidate record shares snapshot tabs while excluding employer notes and m
   await expect(page.locator("main")).not.toContainText(record.generatedAnswer);
   await expect(page.getByRole("textbox")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Pobierz CV (PDF)", exact: true })).toHaveCount(0);
-  await page.getByRole("tab", { name: "Odpowiedź", exact: true }).focus();
+  await page.getByRole("tab", { name: "Zakres pracy", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Dopytanie głosowe", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "CV", exact: true })).toBeFocused();
   await expect(page.locator("iframe[title='Podgląd CV (PDF)']")).toHaveAttribute(
@@ -936,7 +1115,7 @@ test("candidate record shares snapshot tabs while excluding employer notes and m
   );
   await expect(page.locator("main")).not.toContainText(record.events[1].note);
   await page.keyboard.press("Home");
-  await expect(page.getByRole("tabpanel", { name: "Odpowiedź", exact: true })).toContainText(
+  await expect(page.getByRole("tabpanel", { name: "Zakres pracy", exact: true })).toContainText(
     record.answer,
   );
   const trigger = page.getByRole("button", { name: "Wycofaj aplikację", exact: true });
@@ -990,8 +1169,477 @@ test("candidate snapshot supports custom CV and long content at desktop and mobi
       true,
     );
   }
-  await page.getByRole("tab", { name: "Odpowiedź", exact: true }).click();
-  await expect(page.getByRole("tabpanel", { name: "Odpowiedź", exact: true })).toContainText(
+  await page.getByRole("tab", { name: "Zakres pracy", exact: true }).click();
+  await expect(page.getByRole("tabpanel", { name: "Zakres pracy", exact: true })).toContainText(
     record.answer,
   );
 });
+
+async function storedRecordings(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const open = indexedDB.open("doroboty.voice.v1");
+        open.onerror = () => resolve(-1);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("recordings")) return resolve(0);
+          const count = db.transaction("recordings").objectStore("recordings").count();
+          count.onsuccess = () => resolve(count.result);
+        };
+      }),
+  );
+}
+
+test("voice follow-up: questions from the candidate's words, three attempts, corrections, follow-up and recruiter playback", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const section = page.locator("#voice-followup");
+  const send = page.getByRole("button", { name: "Wyślij aplikację", exact: true });
+  await fillScope(page);
+  // The recording information is shown first and recording is blocked until it is acknowledged.
+  await expect(section).toContainText("Rekruter i hiring manager mogą odsłuchać");
+  await expect(section).toContainText("usuwane po zamknięciu rekrutacji");
+  await expect(section.getByRole("button", { name: "Zacznij dopytanie" })).toBeDisabled();
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  // Pending questions use the candidate's own sentence and nothing else is free text.
+  await expect(section.locator(".voice-card-question")).toContainText("Zaprojektowałam");
+  await expect(section.getByRole("textbox")).toHaveCount(0);
+  await expect(section.getByText("Pytanie 1 z 2")).toBeVisible();
+  // Silence does not use up an attempt.
+  await queueSpeech(page, [""]);
+  await recordAnswer(page);
+  await expect(section).toContainText("Ta próba nie została zużyta");
+  await expect(
+    section.getByRole("button", { name: "Nagraj odpowiedź (próba 1 z 3)", exact: true }),
+  ).toBeVisible();
+  // A clarification neither hints at an answer nor uses an attempt.
+  await section.getByRole("button", { name: "Nie rozumiem pytania", exact: true }).click();
+  await expect(section.locator(".voice-clarification")).toContainText("Doprecyzowanie");
+  await expect(
+    section.getByRole("button", { name: "Nagraj odpowiedź (próba 1 z 3)", exact: true }),
+  ).toBeVisible();
+  // The owner text is frozen and the style assistant is switched off while questions exist.
+  await expect(page.getByRole("textbox", { name: scopeLabels.own, exact: true })).toHaveAttribute(
+    "readonly",
+    "",
+  );
+  await expect(page.getByRole("button", { name: "Popraw styl i porządek" })).toBeDisabled();
+  // A generic first answer is corrected without cost and leads to exactly one follow-up.
+  await queueSpeech(page, [
+    "Używałem rag i embedingi oraz Pythona",
+    SPEECH_ANSWER,
+    "Pierwsza próba bez szczegółów",
+    "W marcu 2025 pracowałem z Anną z zespołu platformy nad konfiguracją indeksu i przekazałem jej wyniki po trzech tygodniach testów w Elasticsearch",
+    "Trzecia próba po trzech miesiącach pracy nad Elasticsearch z zespołem platformy w 2025 i przekazaniu konfiguracji klientowi w Gdańsku",
+  ]);
+  await recordAnswer(page);
+  const transcript = section.getByRole("textbox", { name: /^Transkrypcja próby 1/ });
+  await expect(transcript).toHaveValue("Używałem rag i embedingi oraz Pythona");
+  await transcript.fill("Używałem RAG i embeddingi oraz Pythona");
+  await section.getByRole("button", { name: "Przyjmij tę odpowiedź", exact: true }).click();
+  await expect(section.getByText("Pytanie 2 z 3")).toBeVisible();
+  await expect(section.locator(".voice-card-question")).toContainText("Powiedziałeś/aś:");
+  await recordAnswer(page);
+  await section.getByRole("button", { name: "Przyjmij tę odpowiedź", exact: true }).click();
+  // Three attempts for the last question, then no more recordings; one is accepted.
+  await expect(section.getByText("Pytanie 3 z 3")).toBeVisible();
+  for (let attempt = 1; attempt <= 3; attempt++) await recordAnswer(page);
+  await expect(section.getByRole("button", { name: /^Nagraj odpowiedź/ })).toBeDisabled();
+  await expect(section).toContainText("Wykorzystano 3 próby");
+  // A reload keeps the attempts: the session is saved after every recording.
+  await page.reload();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby/ })).toHaveCount(3);
+  await expect(section.getByRole("button", { name: /^Nagraj odpowiedź/ })).toBeDisabled();
+  await section.getByRole("button", { name: "Przyjmij tę odpowiedź", exact: true }).nth(1).click();
+  await expect(section.locator(".voice-complete")).toBeVisible();
+  const accessibility = await new AxeBuilder({ page }).include(".application-page").analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.getByRole("checkbox", { name: consentName }).check();
+  await send.click();
+  await expect(page.getByText("Aplikacja została wysłana.", { exact: false })).toBeVisible();
+  expect(await storedRecordings(page)).toBe(5);
+  // The recruiter sees every attempt with its number, players and the marked correction.
+  await choose(page, "Karolina Wiśniewska");
+  await page.goto("/#/app/kandydaci");
+  await page.getByRole("link", { name: "Anna Kowalska", exact: true }).click();
+  await page.getByRole("tab", { name: "Dopytanie głosowe", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "Dopytanie głosowe", exact: true });
+  await expect(panel).toContainText("Pytanie uzupełniające");
+  await expect(panel).toContainText("Próba 2 z 3 · przyjęta");
+  await expect(panel).toContainText("Próba 3 z 3");
+  await expect(panel).toContainText("Kandydat poprosił o doprecyzowanie pytania: 1×");
+  await expect(panel).toContainText("Poprawiono");
+  await expect(panel.locator("del").filter({ hasText: "rag" })).toHaveCount(1);
+  await expect(panel.locator("ins").filter({ hasText: "RAG" })).toHaveCount(1);
+  await expect(panel.locator("audio")).toHaveCount(5);
+  // Closing the recruitment deletes the recordings but keeps the transcripts and corrections.
+  await page.getByRole("button", { name: "Proces zakończony", exact: true }).click();
+  await expect(panel.locator("audio")).toHaveCount(0);
+  await expect(panel).toContainText("Nagranie usunięto po zamknięciu rekrutacji.");
+  await expect(panel).toContainText("Próba 2 z 3 · przyjęta");
+  await expect(panel.locator("ins").filter({ hasText: "RAG" })).toHaveCount(1);
+  await expect.poll(() => storedRecordings(page)).toBe(0);
+});
+
+test("voice follow-up: changing the description starts again and deletes the recordings", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const section = page.locator("#voice-followup");
+  await fillScope(page);
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await recordAnswer(page);
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+  expect(await storedRecordings(page)).toBe(1);
+  await section.getByRole("button", { name: "Zmień opis i zacznij dopytanie od nowa" }).click();
+  await page.getByRole("button", { name: "Usuń i zacznij od nowa", exact: true }).click();
+  await expect(
+    section.getByRole("button", { name: "Zacznij dopytanie", exact: true }),
+  ).toBeVisible();
+  const own = page.getByRole("textbox", { name: scopeLabels.own, exact: true });
+  await expect(own).not.toHaveAttribute("readonly", "");
+  await expect.poll(() => storedRecordings(page)).toBe(0);
+  await own.fill("Zbudowałam nowy opis mojej pracy nad wyszukiwaniem dokumentów w projekcie.");
+  await expect(section.getByRole("button", { name: "Popraw styl i porządek" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Popraw styl i porządek" })).toBeEnabled();
+});
+
+test("an open style proposal cannot change the description once the voice follow-up starts", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const form = page.getByRole("form", { name: "Twoja aplikacja", exact: true });
+  const own = form.getByRole("textbox", { name: scopeLabels.own, exact: true });
+  const messyOwn =
+    "zaprojektowałam proces  automatyzacji , przeprowadziłam badania z użytkownikami";
+  await fillScope(form, { own: messyOwn });
+  await form.getByRole("button", { name: "Popraw styl i porządek", exact: true }).click();
+  await expect(form.getByRole("list", { name: "Proponowane zmiany" })).toBeVisible();
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await expect(section.getByText("Pytanie 1 z 2")).toBeVisible();
+  // The proposal is hidden with its Accept and Apply buttons; the locked text stays as it was.
+  await expect(form.getByRole("list", { name: "Proponowane zmiany" })).toHaveCount(0);
+  await expect(form.getByRole("button", { name: /^Akceptuj zmianę/ })).toHaveCount(0);
+  await expect(form.getByRole("button", { name: /^Zastosuj zaakceptowane/ })).toHaveCount(0);
+  await expect(own).toHaveValue(messyOwn);
+  await expect(own).toHaveAttribute("readonly", "");
+});
+
+test("speech recognition that ends on its own is restarted for the rest of the recording", async ({
+  page,
+}) => {
+  // Chrome ends continuous recognition by itself (for example after initial silence). This stub
+  // ends the first session on its own; a stopped session no longer reports anything.
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__starts = 0;
+    class EndingRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      running = false;
+      onresult: ((event: unknown) => void) | null = null;
+      onerror: ((event: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      emit(text: string) {
+        this.running = false;
+        this.onresult?.({
+          resultIndex: 0,
+          results: [{ 0: { transcript: text }, isFinal: true, length: 1 }],
+        });
+        this.onend?.();
+      }
+      start() {
+        const n = ((w.__starts as number) += 1);
+        this.running = true;
+        if (n === 1) setTimeout(() => this.emit("Najpierw sprawdziłam dane klienta"), 50);
+      }
+      abort() {
+        this.running = false;
+      }
+      stop() {
+        if (this.running) setTimeout(() => this.emit("i potem sama poprawiłam import"), 30);
+      }
+    }
+    w.SpeechRecognition = EndingRecognition;
+  });
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await recordAnswer(page);
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toHaveValue(
+    "Najpierw sprawdziłam dane klienta i potem sama poprawiłam import",
+  );
+  expect(await page.evaluate(() => (window as unknown as { __starts: number }).__starts)).toBe(2);
+});
+
+test("the automatic stop at the time limit keeps field edits saved during the recording", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await expect(section.getByRole("button", { name: "Zatrzymaj nagranie" })).toBeVisible();
+  // While recording, the candidate edits another field and saves the draft.
+  const edited = "Zespół danych przygotował próbki, a ja tylko odebrałam ich wyniki.";
+  await page.getByRole("textbox", { name: scopeLabels.others, exact: true }).fill(edited);
+  await page.getByRole("button", { name: "Zapisz szkic", exact: true }).click();
+  await expect(page.getByText("Szkic został zapisany.")).toBeVisible();
+  // The two-minute limit stops the recording by itself.
+  await page.clock.fastForward(121_000);
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: scopeLabels.others, exact: true })).toHaveValue(
+    edited,
+  );
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+});
+
+// Recognition takes this long to finish after "Zatrzymaj nagranie", so the candidate can act meanwhile.
+async function slowRecognition(page: Page, ms = 1500) {
+  await page.evaluate((delay) => {
+    (window as unknown as { __stopDelay: number }).__stopDelay = delay;
+  }, ms);
+}
+
+test("field edits saved while a stopped recording is processed are kept", async ({ page }) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await slowRecognition(page);
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await section.getByRole("button", { name: "Zatrzymaj nagranie", exact: true }).click();
+  await expect(section.getByRole("button", { name: "Rozpoznaję mowę…" })).toBeVisible();
+  const edited = "Zespół danych przygotował próbki, a ja tylko odebrałam ich wyniki.";
+  await page.getByRole("textbox", { name: scopeLabels.others, exact: true }).fill(edited);
+  await page.getByRole("button", { name: "Zapisz szkic", exact: true }).click();
+  await expect(page.getByText("Szkic został zapisany.")).toBeVisible();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: scopeLabels.others, exact: true })).toHaveValue(
+    edited,
+  );
+});
+
+test("a transcript correction saved while the next attempt is processed is kept", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await queueSpeech(page, ["Używałem rag w projekcie dla klienta", SPEECH_ANSWER]);
+  await recordAnswer(page);
+  const first = section.getByRole("textbox", { name: /^Transkrypcja próby 1/ });
+  await expect(first).toHaveValue("Używałem rag w projekcie dla klienta");
+  await slowRecognition(page);
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await section.getByRole("button", { name: "Zatrzymaj nagranie", exact: true }).click();
+  await expect(section.getByRole("button", { name: "Rozpoznaję mowę…" })).toBeVisible();
+  // The correction is saved on blur, before the second attempt finishes processing.
+  await first.fill("Używałem RAG w projekcie dla klienta");
+  await first.blur();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 2/ })).toBeVisible();
+  await page.reload();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toHaveValue(
+    "Używałem RAG w projekcie dla klienta",
+  );
+});
+
+// The browser's microphone prompt stays open until the test calls window.__allowMic().
+async function holdMicrophonePrompt(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: (constraints: MediaStreamConstraints) =>
+        new Promise<MediaStream>((resolve, reject) => {
+          w.__allowMic = () =>
+            real(constraints).then((stream) => {
+              w.__stream = stream;
+              resolve(stream);
+            }, reject);
+        }),
+    });
+  });
+}
+async function allowMicrophone(page: Page) {
+  await page.evaluate(() =>
+    (window as unknown as { __allowMic: () => Promise<void> }).__allowMic(),
+  );
+}
+async function microphoneLive(page: Page) {
+  return page.evaluate(() =>
+    (window as unknown as { __stream: MediaStream }).__stream
+      .getTracks()
+      .some((track) => track.readyState === "live"),
+  );
+}
+
+test("the follow-up cannot be restarted while the browser asks for the microphone", async ({
+  page,
+}) => {
+  await holdMicrophonePrompt(page);
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  const restart = section.getByRole("button", { name: "Zmień opis i zacznij dopytanie od nowa" });
+  await expect(restart).toBeDisabled();
+  await allowMicrophone(page);
+  await expect(section.getByRole("button", { name: "Zatrzymaj nagranie" })).toBeVisible();
+  await expect(restart).toBeDisabled();
+  await section.getByRole("button", { name: "Zatrzymaj nagranie", exact: true }).click();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+  await expect(restart).toBeEnabled();
+  expect(await microphoneLive(page)).toBe(false);
+});
+
+test("leaving the form while the browser asks for the microphone leaves no live microphone", async ({
+  page,
+}) => {
+  await holdMicrophonePrompt(page);
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await page.evaluate(() => {
+    location.hash = "#/oferty";
+  });
+  await expect(page.locator("#voice-followup")).toHaveCount(0);
+  await allowMicrophone(page);
+  await expect.poll(() => microphoneLive(page)).toBe(false);
+});
+
+test("the style preview does not link an evidence address that would fail on submit", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const form = page.getByRole("form", { name: "Twoja aplikacja", exact: true });
+  await fillScope(form, {
+    own: "zaprojektowałam proces  automatyzacji , przeprowadziłam badania z użytkownikami",
+  });
+  await form
+    .getByRole("textbox", { name: "Link lub próbka pracy (opcjonalnie)" })
+    .fill("example.com");
+  await form.getByRole("button", { name: "Popraw styl i porządek", exact: true }).click();
+  const preview = form.locator(".scope-preview");
+  await expect(preview.getByRole("heading", { name: "Tak zobaczy to firma" })).toBeVisible();
+  await expect(preview.getByRole("link")).toHaveCount(0);
+});
+
+for (const [title, script, reason] of [
+  [
+    "microphone permission is refused",
+    () => {
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+        value: () => Promise.reject(new DOMException("denied", "NotAllowedError")),
+      });
+    },
+    "brak zgody na mikrofon",
+  ],
+  [
+    "the browser cannot recognize speech",
+    () => {
+      delete (window as unknown as Record<string, unknown>).SpeechRecognition;
+      delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+      Object.defineProperty(window, "SpeechRecognition", { value: undefined, configurable: true });
+    },
+    "przeglądarka nie rozpoznaje mowy",
+  ],
+] as const) {
+  test(`voice follow-up: ${title}, so the candidate is sent to the facilitator and sends a marked application`, async ({
+    page,
+  }) => {
+    await page.addInitScript(script);
+    await choose(page, "Anna Kowalska");
+    await page.goto("/#/aplikuj/ai-product-manager");
+    const section = page.locator("#voice-followup");
+    await fillScope(page);
+    await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+    await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+    if (reason === "brak zgody na mikrofon")
+      await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+    const alert = section.getByRole("alert");
+    await expect(alert).toContainText("Skontaktuj się z prowadzącym sesję");
+    await expect(alert).toContainText(reason);
+    // There is no text alternative for the answer.
+    await expect(section.getByRole("textbox")).toHaveCount(0);
+    await page.getByRole("checkbox", { name: consentName }).check();
+    await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
+    await expect(page.getByText("Aplikacja została wysłana.", { exact: false })).toBeVisible();
+    await choose(page, "Karolina Wiśniewska");
+    await page.goto("/#/app/kandydaci");
+    await page.getByRole("link", { name: "Anna Kowalska", exact: true }).click();
+    await page.getByRole("tab", { name: "Dopytanie głosowe", exact: true }).click();
+    await expect(page.getByRole("tabpanel", { name: "Dopytanie głosowe" })).toContainText(
+      `Dopytanie niewykonane: ${reason}`,
+    );
+    await choose(page, "Prowadzący");
+    await page.goto("/#/app/case");
+    const events = page.getByRole("region", { name: "Zdarzenia sesji" });
+    await expect(
+      events.getByRole("row", { name: new RegExp(`Anna Kowalska.*${reason}`) }),
+    ).toBeVisible();
+  });
+}
+
+test("applications sent before the voice follow-up show that it did not exist", async ({
+  page,
+}) => {
+  await choose(page, "Karolina Wiśniewska");
+  await page.goto("/#/app/kandydaci");
+  await page.getByRole("link", { name: "Marek Nowak", exact: true }).click();
+  await page.getByRole("tab", { name: "Dopytanie głosowe", exact: true }).click();
+  await expect(page.getByRole("tabpanel", { name: "Dopytanie głosowe" })).toContainText(
+    "Brak dopytania głosowego",
+  );
+});
+
+for (const width of [1440, 375]) {
+  test(`voice follow-up fits ${width}px without horizontal scrolling`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await choose(page, "Anna Kowalska");
+    await page.goto("/#/aplikuj/ai-product-manager");
+    const section = page.locator("#voice-followup");
+    await fillScope(page);
+    await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+    await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+    await recordAnswer(page);
+    await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `artifacts/voice-followup-${width}.png`, fullPage: true });
+  });
+}

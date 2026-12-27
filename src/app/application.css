@@ -299,3 +299,316 @@
   background: var(--gui-color-1);
   color: var(--gui-text);
 }
+
+/* Scope form: the job question and three separate answers. */
+.application-question {
+  display: grid;
+  gap: 6px;
+  margin: 18px 0 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--gui-edge);
+  border-radius: 14px;
+  background: var(--gui-surface-muted);
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.application-question-label {
+  color: var(--gui-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.application-legacy {
+  margin-top: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.application-legacy summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.application-legacy summary:focus-visible {
+  outline: 2px solid var(--gui-focus);
+  outline-offset: 4px;
+}
+.application-legacy p {
+  margin-top: 8px;
+  white-space: pre-wrap;
+  color: var(--gui-text-muted);
+}
+.application-scope-field {
+  display: grid;
+  gap: 8px;
+  margin-top: 26px;
+}
+.application-scope-field .field > span {
+  font-size: 15px;
+}
+.application-scope-field textarea {
+  min-height: 132px;
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.application-scope-field [data-slot="button"] {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+}
+.application-scope-field p {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.application-scope-field p.application-help {
+  font-size: 13px;
+}
+
+/* Style assistant: every change is a visible diff the candidate decides on. */
+.scope-assistant {
+  display: grid;
+  gap: 14px;
+  margin-top: 34px;
+  padding-top: 24px;
+  border-top: 1px solid var(--pp-line);
+  justify-items: start;
+}
+.scope-assistant h3 {
+  font-size: 22px;
+}
+.scope-assistant-status {
+  max-width: 100%;
+}
+.scope-hunks {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scope-hunk {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--gui-edge);
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.scope-hunk[data-status="accepted"] {
+  background: var(--gui-success-transparent);
+}
+.scope-hunk[data-flag="blocked"] {
+  background: var(--gui-error-transparent);
+}
+.scope-hunk[data-flag="confirm"] {
+  background: var(--gui-warning-transparent);
+}
+.scope-hunk-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-weight: 600;
+}
+.scope-hunk-flag {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.scope-hunk-diff {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.scope-hunk-diff del {
+  text-decoration: line-through;
+  color: var(--gui-text-muted-accessible);
+}
+.scope-hunk-diff ins {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+}
+.scope-hunk-reason {
+  font-size: 13px;
+}
+.scope-hunk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.scope-hunk-actions [aria-pressed="true"] {
+  outline: 2px solid var(--gui-text);
+  outline-offset: 1px;
+}
+.scope-hunk-state {
+  font-size: 13px;
+  color: var(--gui-text-muted-accessible);
+}
+.scope-preview {
+  width: 100%;
+  padding: 18px;
+  border: 1px dashed var(--gui-edge);
+  border-radius: 14px;
+}
+@media (max-width: 600px) {
+  .scope-hunk-actions [data-slot="button"] {
+    flex: 1 1 100%;
+  }
+}
+
+/* Voice follow-up: questions built from the candidate's own words, answered by voice only. */
+.voice-followup {
+  display: grid;
+  gap: 14px;
+  margin-top: 34px;
+  padding-top: 24px;
+  border-top: 1px solid var(--pp-line);
+  justify-items: start;
+}
+.voice-followup:focus-visible {
+  outline: 2px solid var(--gui-focus);
+  outline-offset: 6px;
+}
+.voice-followup h3 {
+  font-size: 22px;
+}
+.voice-notice {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--gui-edge);
+  border-radius: 14px;
+  background: var(--gui-surface-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.voice-notice ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+.voice-unavailable {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--gui-edge);
+  border-left-width: 6px;
+  border-radius: 14px;
+  background: var(--gui-warning-transparent);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.voice-unavailable p {
+  margin: 0;
+}
+.voice-done {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  margin: 0;
+  padding-left: 22px;
+  font-size: 14px;
+}
+.voice-done-question {
+  color: var(--gui-text-muted-accessible);
+}
+.voice-card {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  padding: 18px;
+  border: 1px solid var(--gui-edge);
+  border-radius: 14px;
+}
+.voice-card:focus-visible {
+  outline: 2px solid var(--gui-focus);
+  outline-offset: 4px;
+}
+.voice-card-question {
+  margin: 0;
+}
+.voice-question-kind {
+  font-size: 13px;
+  color: var(--gui-text-muted-accessible);
+}
+.voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.voice-controls [data-slot="button"] {
+  max-width: 100%;
+  white-space: normal;
+}
+.voice-timer {
+  font-size: 14px;
+  font-weight: 600;
+}
+.voice-clarification {
+  padding: 12px 14px;
+  border: 1px dashed var(--gui-edge);
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.voice-attempts {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.voice-attempt {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--gui-edge);
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.voice-attempt [data-slot="button"] {
+  justify-self: start;
+}
+.voice-attempt-title {
+  font-weight: 600;
+}
+.voice-transcript {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.voice-transcript textarea {
+  min-height: 96px;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.voice-audio {
+  width: 100%;
+  max-width: 420px;
+}
+.voice-audio-note {
+  font-size: 13px;
+  color: var(--gui-text-muted-accessible);
+}
+.voice-complete {
+  font-weight: 600;
+}
+.voice-complete:focus-visible {
+  outline: 2px solid var(--gui-focus);
+  outline-offset: 4px;
+}
+@media (max-width: 600px) {
+  .voice-controls [data-slot="button"],
+  .voice-attempt [data-slot="button"] {
+    flex: 1 1 100%;
+    justify-self: stretch;
+  }
+  .voice-audio {
+    max-width: 100%;
+  }
+}
