@@ -66,3 +66,15 @@ Decision 2026-12-27: free Vercel Hobby plan, budget 0 PLN. Nothing in this proto
 Expected use: at most a few dozen AIPH3 participants and testers, a handful of sessions each per month. Measured size of the static build (`npm run build`, 2026-12-27): about 15.6 MB, of which 13 MB are company logos, 2.3 MB application code and fonts and 0.1 MB example CVs. Even if every visit downloaded the whole build, the Hobby allowance of 100 GB Fast Data Transfer per month (Vercel fair-use guidelines, read 2026-12-27) covers about 6,000 full visits, far above the expected use. Other Hobby limits that matter for releases: 100 deployments per day, 45 minutes build time, 100 MB of uploaded source files; the build is far below each.
 
 Signal that a limit is reached: Vercel states that it can pause a Hobby team that exceeds its included usage and that a paused team does not resume on its own; the documentation does not promise a warning before that. Therefore check **Usage** in the Vercel dashboard before each larger test session and after the first week. If usage passes 50% of any allowance, tell the owner before the next session. If the site is paused, follow section 4 and tell testers the test is postponed.
+
+## 6. Release record
+
+| Date (Europe/Warsaw) | Commit         | Public address                            | Smoke test                                                                                                                                                    |
+| -------------------- | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-27           | `fc4ab2a51021` | https://doroboty-ai-brown-zeta.vercel.app | Passed: HTTPS with HSTS, the build ID in the served bundle equals the commit, 53 of 53 browser journeys pass against the address, no request leaves the host. |
+
+Notes from the first release:
+
+- The per-deployment address (`doroboty-<id>-<team>.vercel.app`) redirects to a Vercel login because Deployment Protection is on. Only the production address is public; use it for the smoke test.
+- To prove which commit is served without a dashboard, fetch the main script from the page and look for the 12-character commit prefix (the build ID shown in the diagnostic report).
+- The browser journeys can be run against a deployment with a separate Playwright configuration kept outside the repository; tests that treat every `https://` request as external need the host's own origin excluded.
