@@ -118,3 +118,26 @@ Same baseline template and the same 20 mandatory preparation items; no criterion
 Changed items: `concurrent-writes` fail → pass; `observability-preparation` fail → pass with an owner-recorded risk acceptance (errors reach the owner only through reports; automatic capture is deferred to part B; this is the weakest pass and is stated as such in the report); `capacity` and `incident-owner` unverified → pass with the owner's decisions and vendor limits; `rollback` and `recovery-plan` stay unverified.
 
 Still open (2 of 20): `rollback` and `recovery-plan`. Both need the same one action: a first real Vercel deployment and a rollback trial (on the Hobby plan only the immediately previous deployment can be restored, so it needs two deployments). Vendor documentation describes the mechanism but is not a trial of this project, so it was not counted as a pass. Deployment (7) and observation (2) items wait for that deployment and are not counted. Recommendation `support-info` stays deferred.
+
+## Round 3: first deployment and rollback trial (2026-12-27)
+
+### What happened
+
+1. PR #1 (round 2) merged after CI; the owner imported the repository into Vercel (Hobby, Vite preset). The first production build `fc4ab2a51021` passed the smoke test: HTTPS with HSTS, build ID in the served bundle equal to the commit, and all 53 browser journeys passed against the public address (a copy of the suite outside the repository, because the suite treats every `https://` request as external; the per-deployment address is behind Vercel login and was not tested).
+2. PR #2 recorded the release and served as the second production deployment (`0675461d4bd7`). The owner used Instant Rollback to return to `fc4ab2a51021`: the served bundle changed back and 53 of 53 journeys passed. The owner then restored the latest deployment with Manage; production served `0675461d4bd7` again.
+3. The Vercel build log showed that `engines` (`>=24 <27`) overrode the project's Node.js 24.x setting, so the first two builds ran on Node 26.x while CI used 24. PR #3 pinned `engines` to `24.x`; the next build log shows Node 24.x, `npm run build`, and a bundle with build ID `5e6a9da181ae`. The log does not print the install command, so `npm ci` stays unconfirmed (setting Install Command to `npm ci` in the dashboard is the recommended close).
+
+### Result
+
+| Audit                  | ID         | Source fingerprint | Preparation result | Verdict                   |
+| ---------------------- | ---------- | ------------------ | ------------------ | ------------------------- |
+| Baseline               | `ea32aaa8` | `257aa875…`        | 10/20 (50%)        | Ocena nieukończona        |
+| Re-audit after round 1 | `8b143528` | `ac1f5890…`        | 14/20 (70%)        | Przygotowanie zablokowane |
+| Re-audit after round 2 | `e0c61697` | `2737bc26…`        | 18/20 (90%)        | Przygotowanie zablokowane |
+| Re-audit after round 3 | `e9d8f152` | `f08bfb09…`        | 20/20 (100%)       | Gotowe do wdrożenia       |
+
+Same baseline template, same 20 mandatory items, no criterion changed. The fingerprint covers the tree equal to the deployed commit `5e6a9da181ae` plus untracked IDE files that are not deployed; this note was written afterwards, so it is the only difference from the final tree. All passes were re-evidenced (`./scripts/verify` exit 0 with 75 unit and 53 browser tests, CI green on all three pull requests, `npm audit` 0 vulnerabilities, secret and injection greps re-run).
+
+Changed items: `rollback` and `recovery-plan` unverified → pass, bound to the production environment, with the owner's actions in the Vercel panel as human evidence. Limits stated in the report: the rollback trial ran on the two earlier commits with the same host setup; its effect on browser-held data is documented from code and tests, not from the trial; the owner did not confirm that Environment Variables is empty (the code uses only Vite's `BASE_URL`); there is no named deputy.
+
+What 100% means here: the applicable mandatory preparation requirements are evidenced for the recorded version and environments. It does not verify the deployment stage: HTTPS and configuration were observed informally above, but `transport`, `production-config`, `main-journey-production`, `access-production`, `production-backups`, `error-observability` and `alerts` (7 items) are still unverified in the report, and the 2 observation items wait for real use.
