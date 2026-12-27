@@ -1,7 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { initialState, purgeableAudioIds, transition, type Action, type State } from "./model";
 import { browserAudioStore } from "./audio-store";
-import { parseState, readState, saveState, type StoragePort } from "./storage";
+import {
+  STORAGE_KEY,
+  parseState,
+  readState,
+  saveState,
+  serializeState,
+  type StoragePort,
+} from "./storage";
 function browserStorage(): StoragePort | null {
   try {
     return window.localStorage;
@@ -15,30 +22,61 @@ function useStore() {
   const [issue, setIssue] = useState(loaded.issue);
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(loaded.blocked);
+  // Another tab saved the scenario after this one loaded it. While set, this tab does not
+  // write, so it cannot silently overwrite the other tab's changes.
+  const [conflict, setConflict] = useState(false);
+  // Bumped when another tab's save is loaded so open forms are rebuilt from it.
+  const [revision, setRevision] = useState(0);
   const latest = useRef(state);
   const blockedRef = useRef(loaded.blocked);
+  const conflictRef = useRef(false);
   // Recordings of closed recruitments and stale orphans are deleted after every change.
   async function sweepRecordings() {
     const audio = browserAudioStore();
-    if (!audio || blockedRef.current) return;
+    if (!audio || blockedRef.current || conflictRef.current) return;
     try {
       const ids = purgeableAudioIds(latest.current, await audio.list());
-      if (ids.length && !blockedRef.current) await audio.deleteMany(ids);
+      if (ids.length && !blockedRef.current && !conflictRef.current) await audio.deleteMany(ids);
     } catch {
       // Recordings are best effort; the next change tries again.
     }
+  }
+  function resolveConflict() {
+    conflictRef.current = false;
+    setConflict(false);
+  }
+  // Take over what the other tab saved; unsaved changes made here since then are dropped.
+  function adoptOtherTab() {
+    const other = readState(browserStorage());
+    if (other.blocked || other.issue) {
+      setError(
+        "Zapis z drugiej karty jest nieczytelny. Pobierz go w ustawieniach danych albo zachowaj zmiany z tej karty.",
+      );
+      return;
+    }
+    latest.current = other.state;
+    setState(other.state);
+    setRevision((n) => n + 1);
+    setError("");
+    resolveConflict();
+    void sweepRecordings();
+  }
+  // Overwrite the other tab's save with the state of this tab.
+  function keepThisTab() {
+    commit(latest.current, true);
   }
   function commit(next: State, replace = false) {
     latest.current = next;
     setState(next);
     setError("");
-    if (blocked && !replace) return;
+    if ((blocked || conflictRef.current) && !replace) return;
     try {
       saveState(browserStorage(), next);
       setIssue("");
       if (replace) {
         setBlocked(false);
         blockedRef.current = false;
+        resolveConflict();
       }
       void sweepRecordings();
     } catch (e) {
@@ -71,12 +109,27 @@ function useStore() {
   useEffect(() => {
     document.documentElement.classList.remove("dark");
     void sweepRecordings();
+    function onStorage(e: StorageEvent) {
+      const storage = browserStorage();
+      if (!storage || e.storageArea !== storage || blockedRef.current) return;
+      // key === null means another tab cleared all local storage.
+      if (e.key !== null && e.key !== STORAGE_KEY) return;
+      if (e.newValue === serializeState(latest.current)) return;
+      conflictRef.current = true;
+      setConflict(true);
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
   return {
     state,
     issue,
     error,
     blocked,
+    conflict,
+    revision,
+    adoptOtherTab,
+    keepThisTab,
     original: loaded.original,
     run,
     importState,

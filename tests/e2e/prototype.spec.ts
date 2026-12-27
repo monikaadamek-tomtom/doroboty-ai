@@ -333,6 +333,95 @@ test("storage denial keeps the app usable and offers export", async ({ page }) =
   await page.goto("/#/app/profil");
   await expect(page.getByLabel("Imię i nazwisko")).toHaveValue("Anna Kowalska");
 });
+test("a render error shows a recovery screen in the shell and keeps the save", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  // A safe, test-only fault: date formatting throws while the session flag is set.
+  await page.addInitScript(() => {
+    const proto = Intl.DateTimeFormat.prototype;
+    const original = Object.getOwnPropertyDescriptor(proto, "format")!.get!;
+    Object.defineProperty(proto, "format", {
+      configurable: true,
+      get() {
+        if (sessionStorage.getItem("break-render") === "1") throw new Error("Test render failure");
+        return original.call(this);
+      },
+    });
+  });
+  await choose(page, "Anna Kowalska");
+  const save = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY);
+  expect(save).not.toBeNull();
+  await page.evaluate(() => sessionStorage.setItem("break-render", "1"));
+  await page.goto("/#/oferty");
+  const fallback = page.getByRole("alert").filter({ hasText: "Coś poszło nie tak" });
+  await expect(
+    fallback.getByRole("heading", { level: 1, name: "Coś poszło nie tak" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Metodologia" }).first()).toBeVisible();
+  const download = page.waitForEvent("download");
+  await fallback.getByRole("button", { name: "Pobierz kopię zapisu" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("doroboty-kopia-zapisu.json");
+  expect(await readFile(await file.path(), "utf8")).toBe(save);
+  expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBe(save);
+  await fallback.getByRole("button", { name: "Skopiuj raport diagnostyczny" }).click();
+  await expect(fallback.getByRole("status")).toHaveText("Raport skopiowany do schowka.");
+  const report = await page.evaluate(() => navigator.clipboard.readText());
+  expect(report).toContain("Raport diagnostyczny DoRoboty.ai");
+  expect(report).toContain("Trasa: /oferty");
+  expect(report).toContain("Błąd: Error");
+  expect(report).toContain("Wersja zapisu: 1");
+  expect(report).not.toContain("Test render failure");
+  expect(report).not.toContain("Kowalska");
+  await page.evaluate(() => sessionStorage.removeItem("break-render"));
+  await page.getByRole("link", { name: "Metodologia" }).first().click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Nie każda praca z chatbotem jest pracą z AI." }),
+  ).toBeVisible();
+  await expect(page.getByText("Coś poszło nie tak")).toHaveCount(0);
+});
+async function openSecondTab(page: Page, context: import("@playwright/test").BrowserContext) {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/app/profil");
+  const other = await context.newPage();
+  await other.goto("/#/app/profil");
+  await other.getByLabel("Imię i nazwisko").fill("Zmiana z drugiej karty");
+  await other.getByRole("button", { name: "Zapisz profil", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "zapisano w innej karcie" }),
+  ).toBeVisible();
+  await page.getByLabel("Imię i nazwisko").fill("Zmiana z pierwszej karty");
+  await page.getByRole("button", { name: "Zapisz profil", exact: true }).click();
+  const saved = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY);
+  // The first tab did not overwrite the save from the second one.
+  expect(saved).toContain("Zmiana z drugiej karty");
+  expect(saved).not.toContain("Zmiana z pierwszej karty");
+  return page.getByRole("status").filter({ hasText: "zapisano w innej karcie" });
+}
+test("a save from another tab is not overwritten; loading it resumes saving", async ({
+  page,
+  context,
+}) => {
+  const notice = await openSecondTab(page, context);
+  await notice.getByRole("button", { name: "Wczytaj zmiany z innej karty" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByLabel("Imię i nazwisko")).toHaveValue("Zmiana z drugiej karty");
+  await page.getByLabel("Imię i nazwisko").fill("Po wczytaniu");
+  await page.getByRole("button", { name: "Zapisz profil", exact: true }).click();
+  expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toContain(
+    "Po wczytaniu",
+  );
+});
+test("keeping this tab overwrites the other tab's save on request", async ({ page, context }) => {
+  const notice = await openSecondTab(page, context);
+  await notice.getByRole("button", { name: "Zachowaj zmiany z tej karty" }).click();
+  await expect(notice).toHaveCount(0);
+  const saved = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY);
+  expect(saved).toContain("Zmiana z pierwszej karty");
+  expect(saved).not.toContain("Zmiana z drugiej karty");
+});
 test("map, hash deep links and unknown records work without external requests", async ({
   page,
 }) => {

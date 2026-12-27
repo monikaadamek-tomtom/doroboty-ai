@@ -1,0 +1,120 @@
+# Production readiness audit (Live 7, part A)
+
+## Intent
+
+Run the course `production-readiness` skill (Superhero Skills, `plugins/product-discovery/skills/engineering/production-readiness`) in audit mode for the preparation stage, keep the baseline result, apply a small agreed repair package and re-audit the same scope. Analytics (part B) and publication (part C) are out of scope; nothing is deployed.
+
+Durable checklist: `docs/production-readiness.html` (offline, Polish, renderer-managed history; local only, Git-ignored). The baseline HTML is kept in the completed-audit history of that file.
+
+## Context recorded in the audit
+
+- Hosting: planned static hosting on Vercel (owner decision 2026-12-27); no deployment exists yet. The GitHub repository is public; no Pages or deployments.
+- Audience: AIPH3 participants and individual test persons; tens of people at most.
+- Data: synthetic only, plus tester voice recordings in the browser's IndexedDB; Chrome speech recognition may send audio to the browser vendor.
+- Outage impact: low; a test session is interrupted.
+- Incident owner and support contact: not decided by the owner; left open.
+
+## Agreed repair package (owner approval 2026-12-27)
+
+1. `npm audit fix` without `--force`: lockfile-only update removing 14 dev-tooling advisories (2 critical: vite dev server, cross-spawn on Windows). Runtime dependencies had none.
+2. Render error boundary: a render exception currently leaves a blank page with no path to the user's data. Add a route-level boundary inside the Shell (header stays usable, navigation resets it) and an app-level boundary around the provider. The fallback composes the existing C17 unavailable-page recipe (`prototype-section`, H1, reason, `buttonVariants` actions): reload and download the raw local save. It must not log private free text or add analytics.
+3. `docs/release.md`: repeatable release of a specific commit on static hosting, post-release smoke test, rollback and its effect on browser-local data, and a recovery plan.
+
+Not in the package: two-tab overwrite warning (left as an open finding), incident owner/support contact (owner decision pending).
+
+## Acceptance criteria
+
+- A render error on one route shows a Polish recovery screen inside the Shell; the header navigation works and another route renders normally; the download action saves the current raw save without changing it.
+- `npm audit` reports 0 vulnerabilities; `./scripts/verify` passes.
+- The re-audit is a new audit (`refresh`) with fresh evidence; both results and the changed items are recorded below.
+
+## Affected UI
+
+Routes: every Shell route (fallback only when a render error happens). Families: C17 empty/recovery composition, existing Button variants. Shared consumers: Shell outlet wrapper, `main.tsx`. No tokens or primitives change.
+
+## Results (2026-12-27, Europe/Warsaw)
+
+| Audit                    | ID         | Source fingerprint | Preparation result | Verdict                    |
+| ------------------------ | ---------- | ------------------ | ------------------ | -------------------------- |
+| Baseline, before fixes   | `ea32aaa8` | `257aa875…`        | 10/20 (50%)        | Ocena nieukończona (scope) |
+| Re-audit after the fixes | `8b143528` | `ac1f5890…`        | 14/20 (70%)        | Przygotowanie zablokowane  |
+
+Both audits are in the report's renderer-managed history. Same baseline template, same 20 mandatory preparation items; no criteria were changed or excluded between runs. Deployment (6) and observation (2) checks wait for the Vercel deployment and are not counted.
+
+Changed items:
+
+- `dependencies` fail → pass: `npm audit fix` (lockfile only); `npm audit` reports 0 vulnerabilities (vite 7.3.8, cross-spawn 7.1.2).
+- `smoke-plan` fail → pass, `repeatable-release` fail → pass: [docs/release.md](../release.md).
+- `environment` unverified → pass: owner chose Vercel; audience, data and outage impact come from BRIEF.md/SECURITY.md.
+- `observability-preparation` stays fail: handling is fixed (render error boundary), but errors are still not recorded anywhere except the tester's console. Needs an owner decision (exception capture with the part B analytics tool, without form content, or accepted risk).
+- `rollback`, `recovery-plan` fail → unverified: procedures are written; a rollback trial needs a real deployment and the plan needs an owner.
+
+Still open: `concurrent-writes` (two-tab overwrite, not in the package), `capacity` (budget not confirmed), `incident-owner` (owner decision deferred). Recommendation `support-info` deferred.
+
+Evidence:
+
+- `./scripts/verify` before the changes: exit 0, 71 unit tests, 50 browser tests. After: exit 0, formatting, 67-file kit, lint, types, 71 unit tests, packet, build, 51 browser tests including the new render-error journey.
+- Visual/keyboard check of the error screen with Playwright at 1280/390/320 px (ignored `artifacts/production-readiness/checks.json` and `error-*.png`): no horizontal overflow, Geist Serif 400 H1 (52px desktop, 38px mobile), primary/outline actions 49px high with r18, both reachable with Tab, header navigation present. Composition matches the existing NotFound (C17) recipe.
+- Report HTML opened in Chromium at 1280/390 px: no external requests, no horizontal overflow (`report-*.png`).
+- `.prettierignore` excludes the generated report, which the skill forbids editing by hand.
+
+FEATURES.md: added SYS-13 (render error recovery). The register was reviewed for the dependency and documentation changes; they do not change product behavior.
+
+Separate review pass: see the final section of this file.
+
+## Review pass
+
+Reviewed the full diff (`git diff` plus new files) separately from implementation:
+
+- Boundary placement: the Shell boundary sits inside the outlet wrapper already keyed by person and route, so navigation resets it without extra state; the app-level boundary only covers provider/Shell failures. Shared consumers unchanged; no token or primitive changes.
+- Data safety: the fallback reads localStorage on render only to decide whether to offer the download and never writes, logs or sends it. Known limit: if storage writes were already failing, the download contains the last persisted save, not newer in-memory changes.
+- `downloadText` moved to `src/lib/download.ts` to avoid a Shell → settings → Shell import cycle; settings behavior is unchanged and covered by the existing export test.
+- The test fault is installed only through `addInitScript` and a session flag; no test hook ships in product code.
+- `docs/release.md` matches actual personas, routes and settings labels; Vercel steps are explicitly marked for verification at first deployment.
+- The generated `docs/production-readiness.html` contains local paths and audit notes. Owner decision 2026-12-27: keep it local only; it is listed in `.gitignore` and must not be committed to the public repository.
+
+No unresolved finding in the agreed scope.
+
+## Round 2: close the remaining preparation items (2026-12-27)
+
+### Intent
+
+Raise the preparation rating from 14/20 by closing the six open mandatory items with evidence, without weakening any criterion: `concurrent-writes`, `observability-preparation`, `capacity`, `incident-owner`, `rollback`, `recovery-plan`. Deployment and observation items stay waiting for the Vercel deployment. Nothing is deployed.
+
+### Owner decisions (2026-12-27)
+
+- Incident owner: the repository owner and session facilitator; channel: GitHub Issues (enabled on the public repository on the owner's instruction with `gh repo edit --enable-issues`; it was disabled before) or a direct message to the facilitator.
+- Capacity: free Vercel Hobby plan, budget 0 PLN; exceeding a limit pauses the test instead of adding cost.
+- Error recording: a manual diagnostic report, no external service. Automatic exception capture is left to part B (analytics) and is not claimed here.
+
+### Changes
+
+1. Two-tab protection (`src/features/prototype/store.tsx`, `shell.tsx`): a `storage` event from another tab puts this tab into a conflict state. It then stops writing the scenario and stops sweeping voice recordings (recordings referenced only by the other tab's save must not be deleted). A notice offers "Wczytaj zmiany z innej karty" or "Zachowaj zmiany z tej karty"; import and reset still overwrite deliberately and clear the conflict.
+2. Diagnostic report (`src/lib/diagnostics.ts`, `error-boundary.tsx`, `vite.config.ts`): "Skopiuj raport diagnostyczny" on the error screen. Content: build ID (commit prefix from `VERCEL_GIT_COMMIT_SHA` or `GITHUB_SHA`, else `local`), time, route path without query, error type (validated), up to four stack locations without the message, save format version, browser. Never the error message, form content or saved data. Falls back to a `.txt` download if the clipboard is unavailable.
+3. `docs/release.md`: named owner and channel, rollback steps and the Hobby limitation from the vendor documentation, report-based diagnosis, section 5 capacity and budget. `docs/architecture.md` and FEATURES.md (SYS-09, SYS-13) updated.
+
+### Acceptance criteria
+
+- A save from another tab is never overwritten silently; both resolutions work and saving resumes (e2e).
+- The report contains no message, name or saved content (unit and e2e); the screen has no horizontal overflow at 1280/390/320 px and its three actions are reachable by keyboard.
+- `./scripts/verify` passes; the re-audit is a `refresh` with fresh evidence and every status change is justified below.
+
+### Review pass
+
+Reviewed the diff separately from implementation. Checked: `storageArea` and key filtering, `key === null` (cleared storage), identical-content writes not raising a conflict, no write or recording sweep while conflicted, `blocked` saves excluded from conflict handling, import/reset as explicit overwrite, report fields against the privacy rule, no new logging. A test showed that after "Wczytaj zmiany z innej karty" an open form kept the dropped draft, so loading now rebuilds the current screen (a revision counter in the Shell outlet key) and the e2e test checks the loaded value.
+
+Evidence: `./scripts/verify` exit 0, formatting, 67-file kit, lint, types, 75 unit tests (+4), packet, build, 53 browser tests (+2 two-tab journeys, render-error journey extended with the report). Visual/keyboard check with Playwright at 1280/390/320 px (ignored `artifacts/production-readiness/`).
+
+### Results of round 2 (2026-12-27, Europe/Warsaw)
+
+| Audit                  | ID         | Source fingerprint | Preparation result | Verdict                   |
+| ---------------------- | ---------- | ------------------ | ------------------ | ------------------------- |
+| Baseline, before fixes | `ea32aaa8` | `257aa875…`        | 10/20 (50%)        | Ocena nieukończona        |
+| Re-audit after round 1 | `8b143528` | `ac1f5890…`        | 14/20 (70%)        | Przygotowanie zablokowane |
+| Re-audit after round 2 | `e0c61697` | `2737bc26…`        | 18/20 (90%)        | Przygotowanie zablokowane |
+
+Same baseline template and the same 20 mandatory preparation items; no criterion was changed or excluded (the four not-applicable items keep their written reasons). All previous passes were re-evidenced from a fresh `refresh` (`./scripts/verify`, `npm audit`, secret and injection greps re-run). The fingerprint of the last audit covers the tree before this results section was written; only this note differs.
+
+Changed items: `concurrent-writes` fail → pass; `observability-preparation` fail → pass with an owner-recorded risk acceptance (errors reach the owner only through reports; automatic capture is deferred to part B; this is the weakest pass and is stated as such in the report); `capacity` and `incident-owner` unverified → pass with the owner's decisions and vendor limits; `rollback` and `recovery-plan` stay unverified.
+
+Still open (2 of 20): `rollback` and `recovery-plan`. Both need the same one action: a first real Vercel deployment and a rollback trial (on the Hobby plan only the immediately previous deployment can be restored, so it needs two deployments). Vendor documentation describes the mechanism but is not a trial of this project, so it was not counted as a pass. Deployment (7) and observation (2) items wait for that deployment and are not counted. Recommendation `support-info` stays deferred.
