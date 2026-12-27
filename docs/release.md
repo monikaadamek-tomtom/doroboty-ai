@@ -69,9 +69,10 @@ Signal that a limit is reached: Vercel states that it can pause a Hobby team tha
 
 ## 6. Release record
 
-| Date (Europe/Warsaw) | Commit         | Public address                            | Smoke test                                                                                                                                                    |
-| -------------------- | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-27           | `fc4ab2a51021` | https://doroboty-ai-brown-zeta.vercel.app | Passed: HTTPS with HSTS, the build ID in the served bundle equals the commit, 53 of 53 browser journeys pass against the address, no request leaves the host. |
+| Date (Europe/Warsaw) | Commit         | Public address                            | Smoke test                                                                                                                                                                         |
+| -------------------- | -------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-27           | `fc4ab2a51021` | https://doroboty-ai-brown-zeta.vercel.app | Passed: HTTPS with HSTS, the build ID in the served bundle equals the commit, 53 of 53 browser journeys pass against the address, no request leaves the host.                      |
+| 2026-12-27           | `5e6a9da181ae` | https://doroboty-ai-brown-zeta.vercel.app | Built on Node.js 24.x after pinning `engines`; build ID in the served bundle equals the commit. Rollback trial (to `fc4ab2a51021` and back) passed with 53 of 53 browser journeys. |
 
 Notes from the first release:
 
