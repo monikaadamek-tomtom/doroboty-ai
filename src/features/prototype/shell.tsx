@@ -18,6 +18,7 @@ import { BrandMark } from "@/features/public/brand-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { currentPerson } from "./model";
 import { usePrototype } from "./store";
+import { RenderErrorBoundary } from "./error-boundary";
 import { cn } from "@/lib/utils";
 const navigation = [
   { to: "/oferty", label: "Oferty" },
@@ -67,7 +68,8 @@ const employerNav = [
   ["/app/organizacja", "Organizacja", Building2],
 ] as const;
 export function Shell() {
-  const { state, issue, error, clearError } = usePrototype();
+  const { state, issue, error, clearError, conflict, revision, adoptOtherTab, keepThisTab } =
+    usePrototype();
   const person = currentPerson(state);
   const { pathname } = useLocation();
   const workspace = pathname.startsWith("/app") && person;
@@ -99,14 +101,32 @@ export function Shell() {
             </Link>
           </Notice>
         )}
+        {conflict && (
+          <Notice>
+            <p>
+              Ten scenariusz zapisano w innej karcie. Zmiany z tej karty nie są zapisywane, żeby nie
+              nadpisać tamtych.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-[10px]">
+              <Button size="sm" onClick={adoptOtherTab}>
+                Wczytaj zmiany z innej karty
+              </Button>
+              <Button size="sm" variant="outline" onClick={keepThisTab}>
+                Zachowaj zmiany z tej karty
+              </Button>
+            </div>
+          </Notice>
+        )}
       </>
       {error && (
         <p className="prototype-error" role="alert">
           {error}
         </p>
       )}
-      <div key={`${state.activePersonId}:${pathname}`}>
-        <Outlet />
+      <div key={`${state.activePersonId}:${pathname}:${revision}`}>
+        <RenderErrorBoundary>
+          <Outlet />
+        </RenderErrorBoundary>
       </div>
     </>
   );

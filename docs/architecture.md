@@ -14,7 +14,7 @@ Storage uses one versioned localStorage key. Import validates schema/version, un
 
 src/features/prototype owns model/storage/state and page compositions. src/features/jobs retains reusable presentation/filter/description logic; src/components/ui owns Base UI controls. Keep changes small.
 
-LocalStorage is origin-specific. Reload preserves state; another browser/device/port starts separately. No cross-tab live synchronization is provided; close other tabs before editing/importing. Hash links reference records in the receiving browser, not transferred records.
+LocalStorage is origin-specific. Reload preserves state; another browser/device/port starts separately. A save from another tab is detected (storage event): this tab stops writing and offers to load the other tab's save or to overwrite it, so a stale tab cannot silently overwrite newer data. What is shown is not synchronized live; close other tabs before editing/importing. Hash links reference records in the receiving browser, not transferred records.
 
 ## Evidence and distribution
 
