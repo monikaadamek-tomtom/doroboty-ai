@@ -25,6 +25,14 @@ describe("style normalization", () => {
       "Zespół platformy utrzymywał infrastrukturę. Klient dostarczył dokumenty.",
     );
   });
+  it("removes a repeated word but keeps a short word before a Polish word that starts the same", () => {
+    expect(normalizeStyle("Odpowiadałem za załatwienie umów")).toBe(
+      "Odpowiadałem za załatwienie umów.",
+    );
+    expect(normalizeStyle("Wróciłem do dołączenia modułu")).toBe("Wróciłem do dołączenia modułu.");
+    expect(normalizeStyle("Napisałam napisałam testy")).toBe("Napisałam testy.");
+    expect(normalizeStyle("Zespół łączył łączył dane")).toBe("Zespół łączył dane.");
+  });
   it("keeps numbers, decimals and links intact", () => {
     expect(normalizeStyle("skróciłem czas z 3,5 do 2 godzin https://example.com/a")).toBe(
       "Skróciłem czas z 3,5 do 2 godzin https://example.com/a",

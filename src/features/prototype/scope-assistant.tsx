@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { scopeFields, type ScopeField, type ScopeFields } from "./model";
+import { isEvidenceUrl, scopeFields, type ScopeField, type ScopeFields } from "./model";
 import { ScopeView, scopeLabels } from "./scope-view";
 import {
   resolvedFields,
@@ -101,7 +101,9 @@ export function ScopeAssistant({
   const trigger = useRef<HTMLButtonElement>(null);
   const stale =
     base !== null && scopeFields.some((field: ScopeField) => value[field] !== base[field]);
-  const open = review !== null && base !== null && !stale;
+  // A disabled assistant (for example while "own" is locked by the voice follow-up) hides an open
+  // proposal, so it cannot be applied to a field the candidate cannot edit.
+  const open = review !== null && base !== null && !stale && !disabled;
   const resolved = open ? resolvedFields(base, review) : value;
   const hunks = open ? review.hunks : [];
   const accepted = hunks.filter((hunk) => hunk.status === "accepted").length;
@@ -142,10 +144,19 @@ export function ScopeAssistant({
         {open || stale ? "Zaproponuj poprawki jeszcze raz" : "Popraw styl i porządek"}
       </Button>
       {disabled && disabledReason && <p className="application-help">{disabledReason}</p>}
-      <p role="status" className={message ? "application-help scope-assistant-status" : "sr-only"}>
+      <p
+        role="status"
+        className={
+          message && !(disabled && review !== null && !stale)
+            ? "application-help scope-assistant-status"
+            : "sr-only"
+        }
+      >
         {stale
           ? "Tekst zmienił się po przygotowaniu propozycji, więc propozycja wygasła. Poproś o nową."
-          : message}
+          : disabled && review !== null
+            ? ""
+            : message}
       </p>
       {open && (
         <>
@@ -161,7 +172,13 @@ export function ScopeAssistant({
           <div className="scope-preview">
             <ScopeView
               heading="Tak zobaczy to firma"
-              scope={{ question, ...resolved, evidenceUrl: evidenceUrl.trim() || undefined }}
+              scope={{
+                question,
+                ...resolved,
+                // Only a link that would pass on submit is shown as a link.
+                evidenceUrl:
+                  evidenceUrl.trim() && isEvidenceUrl(evidenceUrl) ? evidenceUrl.trim() : undefined,
+              }}
             />
           </div>
           <div className="application-actions">

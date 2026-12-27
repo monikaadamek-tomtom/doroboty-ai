@@ -153,7 +153,8 @@ const applicationSchema = z
     jobTitle: shortText,
     candidateName: shortText,
     cv: text.min(20),
-    // Legacy free-text answer; applications sent with the scope form keep it empty.
+    // Legacy free-text answer. Applications sent with the scope form keep it empty, or keep the
+    // answer of a resumed legacy draft, which is preserved but not rendered next to the scope.
     answer: text,
     scope: scopeSchema.optional(),
     // Snapshot of the voice follow-up; absent on applications sent before the step existed.
@@ -404,8 +405,9 @@ export function transition(
     if (!action.consent) fail("Zatwierdź treść i zgodę na przesłanie aplikacji.");
     if (s.applications.some((x) => x.candidateId === p.id && x.jobId === job.id))
       fail("Aplikacja na tę ofertę została już wysłana.");
-    // The follow-up comes from the saved draft, never from the form action.
-    const voice = s.drafts.find((x) => x.candidateId === p.id && x.jobId === job.id)?.voice;
+    // The follow-up and a legacy answer come from the saved draft, never from the form action.
+    const saved = s.drafts.find((x) => x.candidateId === p.id && x.jobId === job.id);
+    const voice = saved?.voice;
     if (!voice || !(voice.unavailable || isVoiceComplete(voice)))
       fail("Ukończ dopytanie głosowe przed wysłaniem aplikacji.");
     if (voice!.basedOn.trim() !== action.scope.own.trim())
@@ -428,7 +430,8 @@ export function transition(
         jobTitle: job.title,
         candidateName: p.name,
         cv: p.cv,
-        answer: "",
+        // A resumed legacy draft keeps its free-text answer; it is not rendered next to the scope.
+        answer: saved?.answer ?? "",
         scope,
         voice,
         sourceNotes: action.notes,

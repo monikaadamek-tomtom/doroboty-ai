@@ -45,6 +45,9 @@ function recognitionConstructor(): RecognitionConstructor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+/** Upper bound on recognition restarts in one recording, against a tight error loop. */
+const MAX_RESTARTS = 30;
+
 function mapMediaError(error: unknown): VoiceUnavailableReason {
   const name = (error as { name?: string } | null)?.name;
   if (name === "NotAllowedError" || name === "SecurityError") return "permission_denied";
@@ -91,9 +94,29 @@ export const browserVoicePort: VoicePort = {
     recognition.onerror = (event) => {
       recognitionError = event.error ?? "error";
     };
+    // Chrome ends continuous recognition on its own (initial silence, network errors, long
+    // sessions) while the recorder keeps going. Restart it until the recording is stopped, so the
+    // transcript covers the whole answer. Permission errors end it for good.
+    let active = true;
+    let restarts = 0;
+    let resolveEnded: () => void = () => {};
     const recognitionEnded = new Promise<void>((resolve) => {
-      recognition.onend = () => resolve();
+      resolveEnded = resolve;
     });
+    recognition.onend = () => {
+      const denied =
+        recognitionError === "not-allowed" || recognitionError === "service-not-allowed";
+      if (active && !denied && recorder.state === "recording" && restarts < MAX_RESTARTS) {
+        restarts += 1;
+        try {
+          recognition.start();
+          return;
+        } catch {
+          // cannot restart: keep what was recognized so far
+        }
+      }
+      resolveEnded();
+    };
     const recorderStopped = new Promise<void>((resolve) => {
       recorder.onstop = () => resolve();
     });
@@ -112,6 +135,7 @@ export const browserVoicePort: VoicePort = {
     let stopping: Promise<VoiceTake> | null = null;
     const finish = () =>
       (stopping ??= (async () => {
+        active = false;
         window.clearTimeout(timer);
         if (recorder.state !== "inactive") recorder.stop();
         try {
@@ -139,6 +163,7 @@ export const browserVoicePort: VoicePort = {
     return {
       stop: finish,
       cancel() {
+        active = false;
         window.clearTimeout(timer);
         try {
           recognition.abort();

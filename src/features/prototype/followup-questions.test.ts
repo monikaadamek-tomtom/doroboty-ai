@@ -97,10 +97,62 @@ describe("follow-up question", () => {
 });
 
 describe("answer labels and clarifications", () => {
-  it("labels short declines and forgotten answers, not long substantive ones", () => {
-    expect(classifyAnswer("Nie mogę powiedzieć, dane poufne")).toBe("confidential");
-    expect(classifyAnswer("Niestety nie pamiętam tego szczegółu")).toBe("forgotten");
-    expect(classifyAnswer(specificAnswerWithWord())).toBe("answered");
+  it("labels the decline phrases offered in the form and their plain variants", () => {
+    for (const text of [
+      "Nie mogę powiedzieć, dane poufne",
+      "Nie mogę powiedzieć, to dane poufne.",
+      "Nie, nie mogę tego powiedzieć.",
+      "Nie mogę o tym mówić.",
+      "To są dane poufne.",
+      "Dane poufne.",
+    ])
+      expect(classifyAnswer(text), text).toBe("confidential");
+    for (const text of [
+      "Nie pamiętam.",
+      "Niestety nie pamiętam tego szczegółu",
+      "Przepraszam, nie pamiętam tego.",
+      "Nie przypominam sobie.",
+    ])
+      expect(classifyAnswer(text), text).toBe("forgotten");
+  });
+  it("labels an answer with both declines once, confidentiality first", () => {
+    expect(classifyAnswer("Nie pamiętam i nie mogę tego powiedzieć.")).toBe("confidential");
+    expect(classifyAnswer("Nie pamiętam, a nie mogę o tym mówić.")).toBe("confidential");
+  });
+  it("never labels an answer that says anything beyond the offered phrases", () => {
+    for (const text of [
+      specificAnswerWithWord(),
+      // Work descriptions that mention confidential data, forgetting or "nie mogę".
+      "Zaprojektowałem szyfrowanie danych poufnych klienta i sam napisałem moduł kluczy w Go.",
+      "Szyfrowanie danych poufnych",
+      "Odpowiadam za moduł kluczy w Go, a dane są poufne.",
+      "Migracja do Go, to było poufne.",
+      "Prowadzę zespół, nie mogę powiedzieć więcej.",
+      "Zapomniałem o testach, więc dopisałem je po wdrożeniu",
+      "Nie pamiętam, chyba Jenkins.",
+      "Testowanie mogę pokazać.",
+      "Nie mogę się zalogować do Jiry.",
+      // Negations: the work was not confidential.
+      "To nie było poufne.",
+      "Dane nie są poufne.",
+      "Nie, to nie są dane poufne.",
+      "Nic poufnego.",
+      // Declines in the candidate's own words stay answers; the recruiter reads the transcript.
+      "Nie mogę o tym mówić, podpisałem NDA.",
+      "Nie mogę sobie przypomnieć.",
+    ])
+      expect(classifyAnswer(text), text).toBe("answered");
+  });
+  it("always writes two questions that pass the guard, even when a quote would cut a number", () => {
+    // Only three-word sentences, so the quote comes from the whole text; a long number sits
+    // around the 160th character, where the former quote was cut.
+    const own = `${"Samodzielnie przetestowałam integracje. ".repeat(3)}Przeniosłam ${"1234567890".repeat(4)} rekordów.`;
+    const questions = proposeLocalQuestions(own);
+    expect(questions).toHaveLength(2);
+    for (const question of questions) expect(checkQuestion(own, question.text)).toBe(true);
+  });
+  it("still asks a follow-up after a short substantive answer with such a word", () => {
+    expect(isGenericAnswer("Zapomniałem o testach, więc dopisałem je po wdrożeniu")).toBe(true);
   });
   it("clarifies by question kind without echoing an answer", async () => {
     for (const kind of ["unexpected", "checkable", "followup"] as const) {

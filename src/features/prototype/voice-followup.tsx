@@ -45,6 +45,8 @@ import { AttemptAudio } from "./voice-audio";
 import { formatDuration } from "./voice-view";
 
 const MAX_EMPTY_IN_A_ROW = 3;
+const NO_QUESTIONS =
+  "Nie udało się ułożyć pytań z Twojego opisu. Opisz swoją pracę pełnymi zdaniami w polu „Co zrobiłem sam” i spróbuj jeszcze raz.";
 const newId = () => crypto.randomUUID();
 const nowIso = () => new Date().toISOString();
 type Busy = "starting" | "recording" | "processing" | "followup" | null;
@@ -109,13 +111,15 @@ export function VoiceFollowUp({
       focusKey.current = null;
     }
   });
-  useEffect(
-    () => () => {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       recording.current?.port.cancel();
       recording.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   function unavailable(reason: VoiceUnavailableReason, base: VoiceSession) {
     onEvent(reason);
@@ -130,8 +134,10 @@ export function VoiceFollowUp({
     try {
       const reason = voice.availability();
       const drafts = reason ? [] : await proposeQuestions(model, own);
+      if (!mounted.current) return;
       const base = startSession(own, drafts, nowIso(), newId);
       if (reason) unavailable(reason, base);
+      else if (drafts.length === 0) setMessage(NO_QUESTIONS);
       else {
         focusKey.current = "question";
         onChange(base);
@@ -150,6 +156,8 @@ export function VoiceFollowUp({
         const reason = voice.availability();
         if (reason) return unavailable(reason, current);
         const drafts = await proposeQuestions(model, current.basedOn);
+        if (!mounted.current || live.current !== current) return;
+        if (drafts.length === 0) return setMessage(NO_QUESTIONS);
         const fresh = startSession(current.basedOn, drafts, nowIso(), newId);
         focusKey.current = "question";
         onChange(fresh);
@@ -164,24 +172,37 @@ export function VoiceFollowUp({
     setBusy("starting");
     setMessage("");
     try {
-      const port = await voice.start(() => void stopRecording());
+      // The time limit fires renders later: call the latest stopRecording, whose onChange saves
+      // the current field values, not the ones from the render that started the recording.
+      const port = await voice.start(() => void latestStop.current());
+      // The page was left or the follow-up restarted while the browser asked for the microphone.
+      if (!mounted.current || !live.current) {
+        port.cancel();
+        if (mounted.current) setBusy(null);
+        return;
+      }
       recording.current = { port, question };
       setElapsed(0);
       setBusy("recording");
     } catch (error) {
+      if (!mounted.current) return;
       setBusy(null);
-      unavailable(
-        error instanceof VoiceUnavailableError ? error.reason : "recording_failed",
-        live.current,
-      );
+      const base = live.current;
+      if (!base) return;
+      unavailable(error instanceof VoiceUnavailableError ? error.reason : "recording_failed", base);
     }
   }
 
   async function stopRecording() {
     const current = recording.current;
     const base = live.current;
-    if (!current || !base) return;
+    if (!current) return;
     recording.current = null;
+    if (!base) {
+      current.port.cancel();
+      setBusy(null);
+      return;
+    }
     setBusy("processing");
     try {
       const take = await current.port.stop();
@@ -190,7 +211,8 @@ export function VoiceFollowUp({
         emptyInARow.current += 1;
         if (emptyInARow.current >= MAX_EMPTY_IN_A_ROW) {
           emptyInARow.current = 0;
-          unavailable("recording_failed", base);
+          const latest = live.current;
+          if (mounted.current && latest) unavailable("recording_failed", latest);
         } else
           setMessage(
             "Nie rozpoznaliśmy mowy. Ta próba nie została zużyta. Mów bliżej mikrofonu i spróbuj jeszcze raz.",
@@ -201,8 +223,16 @@ export function VoiceFollowUp({
       if (!audio) throw new VoiceUnavailableError("recording_failed");
       const audioId = newId();
       await audio.put(audioId, take.audio);
+      // Build on the session as it is now: a transcript correction may have been saved meanwhile.
+      const latest = live.current;
+      if (
+        !mounted.current ||
+        !latest ||
+        !latest.questions.some((q) => q.id === current.question.id)
+      )
+        return;
       const next = clearUnavailable(
-        recordAttempt(base, current.question.id, {
+        recordAttempt(latest, current.question.id, {
           at: nowIso(),
           durationMs: take.durationMs,
           audioId,
@@ -216,11 +246,21 @@ export function VoiceFollowUp({
         `Nagrano próbę ${attempt}. Sprawdź transkrypcję, a potem ją przyjmij albo nagraj ponownie.`,
       );
     } catch (error) {
-      unavailable(error instanceof VoiceUnavailableError ? error.reason : "recording_failed", base);
+      const latest = live.current;
+      if (mounted.current && latest)
+        unavailable(
+          error instanceof VoiceUnavailableError ? error.reason : "recording_failed",
+          latest,
+        );
     } finally {
       setBusy(null);
     }
   }
+
+  const latestStop = useRef(stopRecording);
+  useEffect(() => {
+    latestStop.current = stopRecording;
+  });
 
   function commitEdit(question: VoiceQuestion, n: number) {
     const key = `${question.id}:${n}`;
@@ -246,6 +286,7 @@ export function VoiceFollowUp({
           { kind: accepted.kind, text: accepted.text },
           acceptedText(accepted)!,
         );
+        if (!mounted.current || !live.current) return;
         if (draft) {
           next = appendFollowUp(next, question.id, draft, newId());
           extra = true;
@@ -268,8 +309,10 @@ export function VoiceFollowUp({
   async function clarify(question: VoiceQuestion) {
     if (!live.current) return;
     const text = await clarifyQuestion(model, { kind: question.kind, text: question.text });
+    const base = live.current;
+    if (!mounted.current || !base) return;
     setClarifications((prev) => ({ ...prev, [question.id]: text }));
-    onChange(requestClarification(live.current, question.id));
+    onChange(requestClarification(base, question.id));
     setMessage("Doprecyzowanie pytania zostało pokazane. Nie zużywa próby.");
   }
 
@@ -357,6 +400,11 @@ export function VoiceFollowUp({
             Spróbuj ponownie
           </Button>
         </div>
+      )}
+      {session && !session.unavailable && session.questions.length === 0 && (
+        <p role="alert" className="error-message">
+          Brak pytań do tego opisu. Zacznij dopytanie od nowa poniżej.
+        </p>
       )}
       {session && accepted.length > 0 && (
         <ol className="voice-done">
@@ -485,7 +533,7 @@ export function VoiceFollowUp({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={busy === "recording" || busy === "processing"}
+          disabled={busy !== null}
           onClick={onRestart}
         >
           Zmień opis i zacznij dopytanie od nowa

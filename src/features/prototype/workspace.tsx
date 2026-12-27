@@ -291,6 +291,11 @@ export function ApplyPage() {
   const urlInvalid = attempted && !isEvidenceUrl(evidenceUrl);
   const question = job ? applicationQuestion(job) : "";
   const scopeDraft = { ...fields, evidenceUrl };
+  // Voice callbacks finish after awaits, renders later; they must save the current field values.
+  const latestScope = useRef(scopeDraft);
+  useEffect(() => {
+    latestScope.current = scopeDraft;
+  });
   const consentInvalid = attempted && !consent;
   // The own-work text is frozen once the questions are built from it.
   const ownLocked = voiceSession !== null && !submitted;
@@ -318,7 +323,7 @@ export function ApplyPage() {
       notes,
       generated,
       answer: legacyAnswer,
-      scope: scopeDraft,
+      scope: latestScope.current,
     });
     run({ type: "voice_session", jobId: job!.id, session: next });
   }
@@ -493,7 +498,8 @@ export function ApplyPage() {
                   : undefined
               }
               onApply={(next) => {
-                setFields(next);
+                // The questions are built from "own"; it never changes while they exist.
+                setFields(ownLocked ? { ...next, own: fields.own } : next);
                 setConsent(false);
               }}
             />

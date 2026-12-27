@@ -42,14 +42,17 @@ test.beforeEach(async ({ page }) => {
       stop() {
         const queue = w.__speech as string[];
         const text = queue.length ? queue.shift()! : fallback;
-        setTimeout(() => {
-          if (text)
-            this.onresult?.({
-              resultIndex: 0,
-              results: [{ 0: { transcript: text }, isFinal: true, length: 1 }],
-            });
-          this.onend?.();
-        }, 30);
+        setTimeout(
+          () => {
+            if (text)
+              this.onresult?.({
+                resultIndex: 0,
+                results: [{ 0: { transcript: text }, isFinal: true, length: 1 }],
+              });
+            this.onend?.();
+          },
+          (w.__stopDelay as number | undefined) ?? 30,
+        );
       }
     }
     w.SpeechRecognition = FakeRecognition;
@@ -538,7 +541,8 @@ for (const width of [1440, 375]) {
     ).toMatchObject({
       sourceNotes: draft.notes,
       generatedAnswer: draft.generated,
-      answer: "",
+      // The legacy answer is preserved on the application but not rendered next to the scope.
+      answer: draft.answer,
       scope,
     });
     await page.reload();
@@ -1304,6 +1308,253 @@ test("voice follow-up: changing the description starts again and deletes the rec
   await own.fill("Zbudowałam nowy opis mojej pracy nad wyszukiwaniem dokumentów w projekcie.");
   await expect(section.getByRole("button", { name: "Popraw styl i porządek" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Popraw styl i porządek" })).toBeEnabled();
+});
+
+test("an open style proposal cannot change the description once the voice follow-up starts", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const form = page.getByRole("form", { name: "Twoja aplikacja", exact: true });
+  const own = form.getByRole("textbox", { name: scopeLabels.own, exact: true });
+  const messyOwn =
+    "zaprojektowałam proces  automatyzacji , przeprowadziłam badania z użytkownikami";
+  await fillScope(form, { own: messyOwn });
+  await form.getByRole("button", { name: "Popraw styl i porządek", exact: true }).click();
+  await expect(form.getByRole("list", { name: "Proponowane zmiany" })).toBeVisible();
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await expect(section.getByText("Pytanie 1 z 2")).toBeVisible();
+  // The proposal is hidden with its Accept and Apply buttons; the locked text stays as it was.
+  await expect(form.getByRole("list", { name: "Proponowane zmiany" })).toHaveCount(0);
+  await expect(form.getByRole("button", { name: /^Akceptuj zmianę/ })).toHaveCount(0);
+  await expect(form.getByRole("button", { name: /^Zastosuj zaakceptowane/ })).toHaveCount(0);
+  await expect(own).toHaveValue(messyOwn);
+  await expect(own).toHaveAttribute("readonly", "");
+});
+
+test("speech recognition that ends on its own is restarted for the rest of the recording", async ({
+  page,
+}) => {
+  // Chrome ends continuous recognition by itself (for example after initial silence). This stub
+  // ends the first session on its own; a stopped session no longer reports anything.
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__starts = 0;
+    class EndingRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      running = false;
+      onresult: ((event: unknown) => void) | null = null;
+      onerror: ((event: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      emit(text: string) {
+        this.running = false;
+        this.onresult?.({
+          resultIndex: 0,
+          results: [{ 0: { transcript: text }, isFinal: true, length: 1 }],
+        });
+        this.onend?.();
+      }
+      start() {
+        const n = ((w.__starts as number) += 1);
+        this.running = true;
+        if (n === 1) setTimeout(() => this.emit("Najpierw sprawdziłam dane klienta"), 50);
+      }
+      abort() {
+        this.running = false;
+      }
+      stop() {
+        if (this.running) setTimeout(() => this.emit("i potem sama poprawiłam import"), 30);
+      }
+    }
+    w.SpeechRecognition = EndingRecognition;
+  });
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await recordAnswer(page);
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toHaveValue(
+    "Najpierw sprawdziłam dane klienta i potem sama poprawiłam import",
+  );
+  expect(await page.evaluate(() => (window as unknown as { __starts: number }).__starts)).toBe(2);
+});
+
+test("the automatic stop at the time limit keeps field edits saved during the recording", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await expect(section.getByRole("button", { name: "Zatrzymaj nagranie" })).toBeVisible();
+  // While recording, the candidate edits another field and saves the draft.
+  const edited = "Zespół danych przygotował próbki, a ja tylko odebrałam ich wyniki.";
+  await page.getByRole("textbox", { name: scopeLabels.others, exact: true }).fill(edited);
+  await page.getByRole("button", { name: "Zapisz szkic", exact: true }).click();
+  await expect(page.getByText("Szkic został zapisany.")).toBeVisible();
+  // The two-minute limit stops the recording by itself.
+  await page.clock.fastForward(121_000);
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: scopeLabels.others, exact: true })).toHaveValue(
+    edited,
+  );
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+});
+
+// Recognition takes this long to finish after "Zatrzymaj nagranie", so the candidate can act meanwhile.
+async function slowRecognition(page: Page, ms = 1500) {
+  await page.evaluate((delay) => {
+    (window as unknown as { __stopDelay: number }).__stopDelay = delay;
+  }, ms);
+}
+
+test("field edits saved while a stopped recording is processed are kept", async ({ page }) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await slowRecognition(page);
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await section.getByRole("button", { name: "Zatrzymaj nagranie", exact: true }).click();
+  await expect(section.getByRole("button", { name: "Rozpoznaję mowę…" })).toBeVisible();
+  const edited = "Zespół danych przygotował próbki, a ja tylko odebrałam ich wyniki.";
+  await page.getByRole("textbox", { name: scopeLabels.others, exact: true }).fill(edited);
+  await page.getByRole("button", { name: "Zapisz szkic", exact: true }).click();
+  await expect(page.getByText("Szkic został zapisany.")).toBeVisible();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: scopeLabels.others, exact: true })).toHaveValue(
+    edited,
+  );
+});
+
+test("a transcript correction saved while the next attempt is processed is kept", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await queueSpeech(page, ["Używałem rag w projekcie dla klienta", SPEECH_ANSWER]);
+  await recordAnswer(page);
+  const first = section.getByRole("textbox", { name: /^Transkrypcja próby 1/ });
+  await expect(first).toHaveValue("Używałem rag w projekcie dla klienta");
+  await slowRecognition(page);
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await section.getByRole("button", { name: "Zatrzymaj nagranie", exact: true }).click();
+  await expect(section.getByRole("button", { name: "Rozpoznaję mowę…" })).toBeVisible();
+  // The correction is saved on blur, before the second attempt finishes processing.
+  await first.fill("Używałem RAG w projekcie dla klienta");
+  await first.blur();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 2/ })).toBeVisible();
+  await page.reload();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toHaveValue(
+    "Używałem RAG w projekcie dla klienta",
+  );
+});
+
+// The browser's microphone prompt stays open until the test calls window.__allowMic().
+async function holdMicrophonePrompt(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: (constraints: MediaStreamConstraints) =>
+        new Promise<MediaStream>((resolve, reject) => {
+          w.__allowMic = () =>
+            real(constraints).then((stream) => {
+              w.__stream = stream;
+              resolve(stream);
+            }, reject);
+        }),
+    });
+  });
+}
+async function allowMicrophone(page: Page) {
+  await page.evaluate(() =>
+    (window as unknown as { __allowMic: () => Promise<void> }).__allowMic(),
+  );
+}
+async function microphoneLive(page: Page) {
+  return page.evaluate(() =>
+    (window as unknown as { __stream: MediaStream }).__stream
+      .getTracks()
+      .some((track) => track.readyState === "live"),
+  );
+}
+
+test("the follow-up cannot be restarted while the browser asks for the microphone", async ({
+  page,
+}) => {
+  await holdMicrophonePrompt(page);
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  const restart = section.getByRole("button", { name: "Zmień opis i zacznij dopytanie od nowa" });
+  await expect(restart).toBeDisabled();
+  await allowMicrophone(page);
+  await expect(section.getByRole("button", { name: "Zatrzymaj nagranie" })).toBeVisible();
+  await expect(restart).toBeDisabled();
+  await section.getByRole("button", { name: "Zatrzymaj nagranie", exact: true }).click();
+  await expect(section.getByRole("textbox", { name: /^Transkrypcja próby 1/ })).toBeVisible();
+  await expect(restart).toBeEnabled();
+  expect(await microphoneLive(page)).toBe(false);
+});
+
+test("leaving the form while the browser asks for the microphone leaves no live microphone", async ({
+  page,
+}) => {
+  await holdMicrophonePrompt(page);
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await fillScope(page);
+  const section = page.locator("#voice-followup");
+  await section.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await section.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await section.getByRole("button", { name: /^Nagraj odpowiedź/ }).click();
+  await page.evaluate(() => {
+    location.hash = "#/oferty";
+  });
+  await expect(page.locator("#voice-followup")).toHaveCount(0);
+  await allowMicrophone(page);
+  await expect.poll(() => microphoneLive(page)).toBe(false);
+});
+
+test("the style preview does not link an evidence address that would fail on submit", async ({
+  page,
+}) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const form = page.getByRole("form", { name: "Twoja aplikacja", exact: true });
+  await fillScope(form, {
+    own: "zaprojektowałam proces  automatyzacji , przeprowadziłam badania z użytkownikami",
+  });
+  await form
+    .getByRole("textbox", { name: "Link lub próbka pracy (opcjonalnie)" })
+    .fill("example.com");
+  await form.getByRole("button", { name: "Popraw styl i porządek", exact: true }).click();
+  const preview = form.locator(".scope-preview");
+  await expect(preview.getByRole("heading", { name: "Tak zobaczy to firma" })).toBeVisible();
+  await expect(preview.getByRole("link")).toHaveCount(0);
 });
 
 for (const [title, script, reason] of [

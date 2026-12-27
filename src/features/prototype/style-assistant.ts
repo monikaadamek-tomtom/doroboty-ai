@@ -40,7 +40,8 @@ export function normalizeStyle(value: string): string {
     .trim();
   result = result.replace(/ +([,;:.!?])(?!\d)/g, "$1");
   result = result.replace(/([,;])(?=\p{L})/gu, "$1 ");
-  result = result.replace(/\b(\p{L}{2,}) \1\b/giu, "$1");
+  // \b treats Polish letters as non-word characters, so "za załatwienie" looked like "za za…".
+  result = result.replace(/(?<!\p{L})(\p{L}{2,}) \1(?!\p{L})/giu, "$1");
   result = result.replace(
     /(^|[.!?]\s+|\n)(\p{Ll})/gu,
     (_match, lead: string, letter: string) => lead + letter.toLocaleUpperCase("pl"),

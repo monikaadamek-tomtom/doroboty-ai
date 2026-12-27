@@ -279,6 +279,39 @@ describe("coherent browser scenario", () => {
     });
     expect(stateSchema.safeParse(withDraft).success).toBe(true);
   });
+  it("keeps the answer of a resumed legacy draft on the submitted application", () => {
+    let s = as(initialState(), "candidate-anna");
+    const jobId = s.jobs[0].id;
+    s.drafts.push({
+      candidateId: "candidate-anna",
+      jobId,
+      notes: "",
+      generated: "",
+      answer: "Dawny szkic odpowiedzi swobodnej.",
+    });
+    s = withVoice(s, voiceSession(), jobId);
+    const sent = transition(
+      s,
+      {
+        type: "submit",
+        jobId,
+        notes: "",
+        generated: "",
+        // The form action cannot replace the saved legacy answer.
+        answer: "Inny tekst z formularza.",
+        scope,
+        consent: true,
+      },
+      time,
+      "application-anna",
+    );
+    const application = sent.applications.at(-1)!;
+    expect(application.answer).toBe("Dawny szkic odpowiedzi swobodnej.");
+    expect(application.scope?.own).toBe(scope.own);
+    expect(sent.drafts.some((d) => d.jobId === jobId && d.candidateId === "candidate-anna")).toBe(
+      false,
+    );
+  });
   it("requires a finished voice follow-up, or an unavailable marker, before sending", () => {
     const anna = as(initialState(), "candidate-anna");
     const send = (state: State, own = scope.own) =>

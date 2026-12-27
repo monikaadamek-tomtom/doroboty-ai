@@ -50,17 +50,28 @@ export function checkQuestion(source: string, text: string): boolean {
   return namesIn(text).every((name) => known.has(name.toLocaleLowerCase("pl")));
 }
 
-const FORGOTTEN = /nie pami[ęe]tam|nie przypominam sobie|zapomnia[łl](?:em|am)/iu;
-const CONFIDENTIAL =
-  /nie mog[ęe] (?:powiedzie[ćc]|o tym|tego|udzieli[ćc]|ujawni[ćc]|podać)|poufn|tajemnic|zastrze[żz]on/iu;
-const LABEL_MAX_WORDS = 30;
-/** A short answer that only declines or admits not remembering gets a neutral label. */
+/*
+ * Decline labels are given only to the phrases the form offers the candidate ("nie mogę
+ * powiedzieć, to dane poufne", "nie pamiętam") and their plain variants, never to an answer
+ * that says anything else. Guessing a decline from free speech mislabeled real answers.
+ */
+const CONFIDENTIAL_PHRASE =
+  "(?:nie mog[ęe](?: tego| o tym)? (?:powiedzie[ćc]|poda[ćc]|ujawni[ćc]|mówi[ćc])|(?:to |to są )?dane poufne|to poufne)";
+const FORGOTTEN_PHRASE =
+  "(?:nie pami[ęe]tam(?: tego)?(?: szczegółu| dokładnie)?|nie przypominam sobie(?: tego)?)";
+const DECLINE_PHRASE = `(?:${CONFIDENTIAL_PHRASE}|${FORGOTTEN_PHRASE})`;
+/** The whole answer, as lower-case words: optional courtesy words, then declines only. */
+const ONLY_DECLINES = new RegExp(
+  `^(?:(?:nie|niestety|przepraszam|ale) )*${DECLINE_PHRASE}(?: (?:i |a |bo |ale )?${DECLINE_PHRASE})*$`,
+  "u",
+);
+const HAS_CONFIDENTIAL = new RegExp(`(?:^| )${CONFIDENTIAL_PHRASE}(?: |$)`, "u");
+
+/** An answer gets a neutral label only when it is one of the offered decline phrases. */
 export function classifyAnswer(text: string): VoiceOutcome {
-  if (words(text).length <= LABEL_MAX_WORDS) {
-    if (CONFIDENTIAL.test(text)) return "confidential";
-    if (FORGOTTEN.test(text)) return "forgotten";
-  }
-  return "answered";
+  const normalized = words(text).join(" ");
+  if (!ONLY_DECLINES.test(normalized)) return "answered";
+  return HAS_CONFIDENTIAL.test(normalized) ? "confidential" : "forgotten";
 }
 
 function isToolList(text: string) {
@@ -101,6 +112,13 @@ const CHECKABLE = [
 ];
 const withTool = (name: string) =>
   `Wspominasz o ${name}. W jakim miejscu pracy go użyłeś/aś i kiedy to było?`;
+/** Used when a quoted question fails the guard: no quote, so no number or name to check. */
+const WITHOUT_QUOTE: Record<"unexpected" | "checkable", string> = {
+  unexpected:
+    "W opisie swojej części pracy: jaką decyzję podjąłeś/aś tu samodzielnie i co zdecydowałeś/aś się odrzucić?",
+  checkable:
+    "W opisie swojej części pracy: z kim pracowałeś/aś i co konkretnie przekazałeś/aś dalej, komu i w jakiej formie?",
+};
 
 /** Deterministic, local stand-in for the model. Questions quote the candidate's own words. */
 export function proposeLocalQuestions(own: string): QuestionDraft[] {
@@ -108,8 +126,8 @@ export function proposeLocalQuestions(own: string): QuestionDraft[] {
   const sentences = sentencesOf(text);
   const leads = sentences.filter((sentence) => PAST_FIRST_PERSON.test(sentence));
   const pool = [...leads, ...sentences.filter((sentence) => !leads.includes(sentence))];
-  const quote = (index: number) =>
-    snippet(pool.length ? pool[index % pool.length] : text.slice(0, 160));
+  // snippet() cuts at word boundaries, so a quote never ends inside a number or a name.
+  const quote = (index: number) => snippet(pool.length ? pool[index % pool.length] : text);
   const seed = hash(text);
   const count = text.length >= VOICE_LONG_ANSWER_LENGTH ? 3 : 2;
   const tools = namesIn(text);
@@ -126,7 +144,12 @@ export function proposeLocalQuestions(own: string): QuestionDraft[] {
       kind: "unexpected",
       text: UNEXPECTED[(seed + 1) % UNEXPECTED.length](quote(2)),
     });
-  return questions.filter((q) => checkQuestion(text, q.text));
+  // Never return fewer questions: a question that fails the guard is asked without the quote.
+  return questions.map((q) =>
+    checkQuestion(text, q.text)
+      ? q
+      : { ...q, text: WITHOUT_QUOTE[q.kind === "checkable" ? "checkable" : "unexpected"] },
+  );
 }
 
 const CLARIFICATIONS: Record<VoiceQuestionKind, string> = {
