@@ -69,10 +69,11 @@ Signal that a limit is reached: Vercel states that it can pause a Hobby team tha
 
 ## 6. Release record
 
-| Date (Europe/Warsaw) | Commit         | Public address                            | Smoke test                                                                                                                                                                         |
-| -------------------- | -------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-27           | `fc4ab2a51021` | https://doroboty-ai-brown-zeta.vercel.app | Passed: HTTPS with HSTS, the build ID in the served bundle equals the commit, 53 of 53 browser journeys pass against the address, no request leaves the host.                      |
-| 2026-12-27           | `5e6a9da181ae` | https://doroboty-ai-brown-zeta.vercel.app | Built on Node.js 24.x after pinning `engines`; build ID in the served bundle equals the commit. Rollback trial (to `fc4ab2a51021` and back) passed with 53 of 53 browser journeys. |
+| Date (Europe/Warsaw) | Commit         | Public address                            | Smoke test                                                                                                                                                                               |
+| -------------------- | -------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-27           | `fc4ab2a51021` | https://doroboty-ai-brown-zeta.vercel.app | Passed: HTTPS with HSTS, the build ID in the served bundle equals the commit, 53 of 53 browser journeys pass against the address, no request leaves the host.                            |
+| 2026-12-27           | `5e6a9da181ae` | https://doroboty-ai-brown-zeta.vercel.app | Built on Node.js 24.x after pinning `engines`; build ID in the served bundle equals the commit. Rollback trial (to `fc4ab2a51021` and back) passed with 53 of 53 browser journeys.       |
+| 2026-12-28           | `ce0e94a3a8a4` | https://doroboty-ai-brown-zeta.vercel.app | Redeploy without cache after setting Install Command to `npm ci`: log shows `npm ci` and `npm run build`; 53 of 53 browser journeys pass against the address; TLS 1.3 and HSTS observed. |
 
 Notes from the first release:
 
@@ -80,3 +81,4 @@ Notes from the first release:
 - The per-deployment address (`doroboty-<id>-<team>.vercel.app`) redirects to a Vercel login because Deployment Protection is on. Only the production address is public; use it for the smoke test.
 - To prove which commit is served without a dashboard, fetch the main script from the page and look for the 12-character commit prefix (the build ID shown in the diagnostic report).
 - The browser journeys can be run against a deployment with a separate Playwright configuration kept outside the repository; tests that treat every `https://` request as external need the host's own origin excluded.
+- Confirmed on 2026-12-28: Install Command is `npm ci`, Environment Variables is empty, and the build log shows no `engines` warning.
