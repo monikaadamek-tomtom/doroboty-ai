@@ -141,3 +141,27 @@ Same baseline template, same 20 mandatory items, no criterion changed. The finge
 Changed items: `rollback` and `recovery-plan` unverified → pass, bound to the production environment, with the owner's actions in the Vercel panel as human evidence. Limits stated in the report: the rollback trial ran on the two earlier commits with the same host setup; its effect on browser-held data is documented from code and tests, not from the trial; the owner did not confirm that Environment Variables is empty (the code uses only Vite's `BASE_URL`); there is no named deputy.
 
 What 100% means here: the applicable mandatory preparation requirements are evidenced for the recorded version and environments. It does not verify the deployment stage: HTTPS and configuration were observed informally above, but `transport`, `production-config`, `main-journey-production`, `access-production`, `production-backups`, `error-observability` and `alerts` (7 items) are still unverified in the report, and the 2 observation items wait for real use.
+
+## Round 4: host configuration and the deployment stage (2026-12-28)
+
+### Host configuration
+
+The owner set Install Command to `npm ci` in Vercel and confirmed that Environment Variables is empty. The Redeploy log of `ce0e94a` shows `Running "install" command: npm ci` (410 packages, 0 vulnerabilities), `npm run build` and no `engines` warning, so the host now runs the procedure in `docs/release.md`. Production serves build ID `ce0e94a3a8a4`.
+
+### Deployment-stage assessment
+
+A new audit (`007944c7`, source fingerprint `ee6d7594…`, the tree of deployed commit `ce0e94a`) re-evidenced all preparation items (still 20/20) and assessed the deployment stage against `https://doroboty-ai-brown-zeta.vercel.app`:
+
+| Item                      | Result              | Evidence                                                                                                                                |
+| ------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `transport`               | pass                | http redirects (308) to https, HSTS, TLS 1.3 with a trusted certificate (valid to 2027-01-29), no cookies                               |
+| `main-journey-production` | pass                | 53 of 53 browser journeys against production, rollback condition tried in round 3                                                       |
+| `production-config`       | pass                | owner-confirmed empty Environment Variables, build log commands, no key patterns in the published bundle, `.env`/`.git`/`src` paths 404 |
+| `access-production`       | not applicable      | no accounts or restricted data                                                                                                          |
+| `production-backups`      | not applicable      | no server-side data store                                                                                                               |
+| `error-observability`     | fail, risk accepted | recovery screen and report work on production, but no error is recorded anywhere the owner can read                                     |
+| `alerts`                  | unverified          | no monitoring or notification evidence                                                                                                  |
+
+Deployment stage: 3 of 5 (60%). The two open items are the owner's: choose how to capture browser exceptions without form content (part B tooling) or keep the accepted risk, and choose an alert signal and recipient (for example Vercel deployment-failure notifications or an uptime monitor) and send a safe test notification. The two observation items wait for real use. Only the production address is public; per-deployment addresses sit behind Vercel login and were not tested.
+
+Evidence: `./scripts/verify` exit 0 (75 unit, 53 browser tests); CI green on `main`; `npm audit` 0 vulnerabilities. The fingerprint covers the tree before this section was written; only this note and the release record differ.
