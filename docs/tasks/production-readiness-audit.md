@@ -165,3 +165,16 @@ A new audit (`007944c7`, source fingerprint `ee6d7594…`, the tree of deployed 
 Deployment stage: 3 of 5 (60%). The two open items are the owner's: choose how to capture browser exceptions without form content (part B tooling) or keep the accepted risk, and choose an alert signal and recipient (for example Vercel deployment-failure notifications or an uptime monitor) and send a safe test notification. The two observation items wait for real use. Only the production address is public; per-deployment addresses sit behind Vercel login and were not tested.
 
 Evidence: `./scripts/verify` exit 0 (75 unit, 53 browser tests); CI green on `main`; `npm audit` 0 vulnerabilities. The fingerprint covers the tree before this section was written; only this note and the release record differ.
+
+## Round 5: alerts (2026-12-29)
+
+### Intent
+
+Close the deployment item `alerts` (a failure reaches a named person) with what the free plans allow. Vercel's own alerts for errors and anomalies need a paid plan, and Vercel documents no uptime check, so two signals are used: Vercel's "Deployment Failures" notification (the owner confirmed it is on) and a GitHub Actions workflow that checks the public address. Owner decision 2026-12-29: option A, the workflow.
+
+### Acceptance criteria
+
+- The workflow `Uptime` fails with an error when the page does not answer 200, lacks the application root or its main script does not answer 200, and passes on the live site (script body tested locally against production for the passing, simulated and 404 cases).
+- A manual run with "Fail on purpose" produces a failed run and a notification that the owner confirms received; a normal manual run passes.
+- No secrets, no new permissions (`permissions: {}`), no change to the application; FEATURES.md reviewed, no behavior change.
+- `docs/release.md` section 7 states the signals, recipients, limits and the test.

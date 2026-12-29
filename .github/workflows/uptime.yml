@@ -1,0 +1,42 @@
+name: Uptime
+# Checks the public production address and tells the owner when it fails: a failed run
+# sends GitHub's "failed workflow" notification to the person who last edited the schedule
+# or who started a manual run. It reads one public address and uses no secrets.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "Fail on purpose to test that the owner is notified"
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+jobs:
+  check:
+    name: Production address
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SITE: https://doroboty-ai-brown-zeta.vercel.app
+      SIMULATE: ${{ inputs.simulate_failure }}
+    steps:
+      - name: Check the page and its application script
+        run: |
+          set -euo pipefail
+          if [ "${SIMULATE:-false}" = "true" ]; then
+            echo "::error::Simulated failure to test the notification. The site was not checked."
+            exit 1
+          fi
+          fail() { echo "::error::$1"; exit 1; }
+          code=$(curl -sS -o page.html -w '%{http_code}' --max-time 20 --retry 2 --retry-delay 5 "$SITE/") || fail "No answer from $SITE"
+          [ "$code" = "200" ] || fail "$SITE answered with HTTP $code"
+          grep -q 'id="root"' page.html || fail "The page does not contain the application root"
+          script=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' page.html | head -n 1)
+          [ -n "$script" ] || fail "The page does not reference the application script"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 --retry 2 --retry-delay 5 "$SITE/$script") || fail "No answer for $script"
+          [ "$code" = "200" ] || fail "$script answered with HTTP $code"
+          echo "OK: page and $script answered with HTTP 200"
