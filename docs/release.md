@@ -82,3 +82,18 @@ Notes from the first release:
 - To prove which commit is served without a dashboard, fetch the main script from the page and look for the 12-character commit prefix (the build ID shown in the diagnostic report).
 - The browser journeys can be run against a deployment with a separate Playwright configuration kept outside the repository; tests that treat every `https://` request as external need the host's own origin excluded.
 - Confirmed on 2026-12-28: Install Command is `npm ci`, Environment Variables is empty, and the build log shows no `engines` warning.
+
+## 7. Monitoring and alerts
+
+Signals and who receives them (decision 2026-12-27/29, free plans only):
+
+| Signal                             | Source                                                                                                                                                                  | Recipient                                                        |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| A release did not build            | Vercel notification "Deployment Failures" (Settings → Account → My Notifications; web and email, confirmed on by the owner)                                             | The owner, by email                                              |
+| The public address stops answering | GitHub Actions workflow `Uptime` (`.github/workflows/uptime.yml`), every 15 minutes: the page answers 200 and has the application root, and its main script answers 200 | The owner, through GitHub's failed-workflow notification (email) |
+
+Vercel's error and usage anomaly alerts need a paid plan (Pro or Enterprise) and are not used. The workflow reads one public address and uses no secrets.
+
+Limits to know: GitHub may delay scheduled runs by several minutes, so this is not a precise uptime figure. GitHub disables scheduled workflows in a public repository after 60 days without repository activity; re-enable it from the **Actions** tab. A failed run notifies the person who last edited the schedule line, so the owner's own commit should be the last one to touch it. The owner must have GitHub notifications for Actions enabled (Settings → Notifications → Actions, failed workflows).
+
+Test the notification without a real outage: **Actions → Uptime → Run workflow** with "Fail on purpose" ticked. The run fails at once and the email should arrive within minutes. After the address, the check or the owner changes, repeat the test.
