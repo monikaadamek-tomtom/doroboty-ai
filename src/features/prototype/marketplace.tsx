@@ -23,6 +23,7 @@ import {
 } from "@/features/jobs/presentation";
 import type { JobWithCompany } from "@/features/jobs/types";
 import { usePrototype } from "./store";
+import { captureEvent } from "./analytics";
 import { currentPerson, publishedJobs } from "./model";
 import { NotFound } from "./shell";
 import { cn } from "@/lib/utils";
@@ -124,6 +125,12 @@ export function JobsPage() {
     if (value) next.set(key, value);
     else next.delete(key);
     setParams(next);
+    captureEvent("job_filter_changed", {
+      persona_role: person?.role,
+      filter_name: key,
+      is_cleared: !value,
+      result_count: filterJobs(all, parseJobFilters(Object.fromEntries(next))).length,
+    });
   }
   function removeFilter(key: string) {
     const keys = Object.entries(filters)
@@ -147,6 +154,13 @@ export function JobsPage() {
       else next.delete(key);
     }
     setParams(next);
+    // The search text itself is not sent.
+    captureEvent("job_search_submitted", {
+      persona_role: person?.role,
+      has_query: next.has("query"),
+      has_location: next.has("location"),
+      result_count: filterJobs(all, parseJobFilters(Object.fromEntries(next))).length,
+    });
   }
   const locations = [...new Set(all.flatMap((x) => x.locations))];
   return (

@@ -1,4 +1,5 @@
 import { Component, useState, type ReactNode } from "react";
+import posthog from "posthog-js";
 import { Button } from "@/components/ui/button";
 import { buildDiagnosticReport } from "@/lib/diagnostics";
 import { downloadText } from "@/lib/download";
@@ -70,12 +71,17 @@ type State = { failed: boolean; error?: unknown };
 
 // Catches render errors so a single broken screen does not blank the whole application.
 // Reset it by remounting (the Shell keys its outlet by person and route). React reports the
-// error to the console itself; nothing else is logged here.
+// error to the console itself. Caught errors never reach window.onerror, so they are sent to
+// PostHog error tracking here.
 export class RenderErrorBoundary extends Component<Props, State> {
   state: State = { failed: false };
 
   static getDerivedStateFromError(error: unknown): State {
     return { failed: true, error };
+  }
+
+  componentDidCatch(error: unknown) {
+    if (posthog.__loaded) posthog.captureException(error);
   }
 
   render() {
