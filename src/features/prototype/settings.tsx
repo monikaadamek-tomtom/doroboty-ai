@@ -5,6 +5,7 @@ import { usePrototype } from "./store";
 import { serializeState, MAX_IMPORT_BYTES } from "./storage";
 import { PageTitle } from "./shell";
 import { downloadText } from "@/lib/download";
+import { AnalyticsSettings } from "./analytics-consent";
 
 export function SettingsPage() {
   const { state, reset, importState, original } = usePrototype();
@@ -121,8 +122,8 @@ export function PrivacyPage() {
         </p>
         <p>
           Profile, aplikacje i ustawienia pozostają w pamięci tej przeglądarki. Aplikacja nie wysyła
-          ich do bazy, dostawcy AI ani systemu analitycznego. Plik eksportu zawiera cały lokalny
-          scenariusz, w tym notatki i transkrypcje dopytania głosowego, ale bez nagrań.
+          ich do bazy ani dostawcy AI. Plik eksportu zawiera cały lokalny scenariusz, w tym notatki
+          i transkrypcje dopytania głosowego, ale bez nagrań.
         </p>
         <p>
           Dopytanie głosowe zapisuje nagrania w pamięci tej przeglądarki (IndexedDB). Rekruter i
@@ -134,6 +135,9 @@ export function PrivacyPage() {
           Możesz usunąć zmiany przyciskiem „Resetuj scenariusz” w ustawieniach lub wyczyścić dane
           witryny w przeglądarce. Hosting może prowadzić własne logi dostępu.
         </p>
+      </div>
+      <div className="mt-6">
+        <AnalyticsSettings />
       </div>
     </section>
   );

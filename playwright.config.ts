@@ -14,6 +14,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: "analytics.spec.ts",
       use: {
         ...devices["Desktop Chrome"],
         // A fake microphone lets the voice follow-up record without a real device or prompt.
@@ -23,10 +24,24 @@ export default defineConfig({
         },
       },
     },
+    {
+      name: "analytics",
+      testMatch: "analytics.spec.ts",
+      use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:3108" },
+    },
   ],
-  webServer: {
-    command: "npm run preview -- --port 3106",
-    url: "http://127.0.0.1:3106",
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      command: "npm run preview -- --port 3106",
+      url: "http://127.0.0.1:3106",
+      reuseExistingServer: false,
+    },
+    {
+      // Separate build with a fake analytics key; see scripts/serve-analytics-e2e.mjs.
+      command: "node scripts/serve-analytics-e2e.mjs",
+      url: "http://127.0.0.1:3108",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });

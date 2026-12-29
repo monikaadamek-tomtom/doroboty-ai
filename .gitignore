@@ -11,3 +11,4 @@ npm-debug.log*
 
 # Local production-readiness audit report; not committed (contains local paths and audit notes).
 docs/production-readiness.html
+dist-analytics/

@@ -1,6 +1,7 @@
 import { Component, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { buildDiagnosticReport } from "@/lib/diagnostics";
+import { track } from "@/lib/analytics";
+import { buildDiagnosticReport, errorName, frames } from "@/lib/diagnostics";
 import { downloadText } from "@/lib/download";
 import { STORAGE_KEY } from "./storage";
 
@@ -76,6 +77,16 @@ export class RenderErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: unknown): State {
     return { failed: true, error };
+  }
+
+  // Reports only the error type and code locations (never the message) and only after consent.
+  componentDidCatch(error: unknown) {
+    track({
+      name: "render_error",
+      route: window.location.hash,
+      errorType: errorName(error),
+      frames: frames(error),
+    });
   }
 
   render() {
