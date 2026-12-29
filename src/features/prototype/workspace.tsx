@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { JobCard } from "@/features/jobs/job-card";
 import { ApplicationOfferPreview } from "@/features/jobs/application-offer-preview";
 import { usePrototype } from "./store";
+import { captureEvent } from "./analytics";
 import {
   applicationQuestion,
   currentPerson,
@@ -334,21 +335,31 @@ export function ApplyPage() {
     setConsent(false);
     setMessage("Dopytanie usunięto razem z nagraniami. Możesz zmienić opis i zacząć od nowa.");
   }
+  function captureBlocked(reason: string) {
+    captureEvent("application_submit_blocked", {
+      persona_role: person.role,
+      job_id: job!.id,
+      reason,
+    });
+  }
   function submit(e: FormEvent) {
     e.preventDefault();
     if (submittedOnce.current) return;
     setAttempted(true);
     const invalid = scopeFields.find((field) => fieldLength(field) < MIN_SCOPE_FIELD_LENGTH);
     if (invalid || !isEvidenceUrl(evidenceUrl)) {
+      captureBlocked(invalid ? "scope_incomplete" : "evidence_url_invalid");
       document.getElementById(invalid ? `scope-${invalid}` : "scope-evidence")?.focus();
       return;
     }
     if (!voiceDone) {
+      captureBlocked("voice_incomplete");
       setVoiceMissing(true);
       document.getElementById("voice-followup")?.focus();
       return;
     }
     if (!consent) {
+      captureBlocked("consent_missing");
       document.getElementById("application-consent")?.focus();
       return;
     }
@@ -571,8 +582,14 @@ export function ApplyPage() {
                       answer: legacyAnswer,
                       scope: scopeDraft,
                     })
-                  )
+                  ) {
+                    // Captured here: the voice step also saves the draft without the candidate asking.
+                    captureEvent("application_draft_saved", {
+                      persona_role: person.role,
+                      job_id: job.id,
+                    });
                     setMessage("Szkic został zapisany.");
+                  }
                 }}
               >
                 Zapisz szkic

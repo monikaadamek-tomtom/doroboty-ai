@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { initialState, purgeableAudioIds, transition, type Action, type State } from "./model";
 import { browserAudioStore } from "./audio-store";
+import { captureAction } from "./analytics";
+import { sendLog } from "./logger";
 import {
   STORAGE_KEY,
   parseState,
@@ -81,13 +83,20 @@ function useStore() {
       void sweepRecordings();
     } catch (e) {
       setIssue((e as Error).message);
+      sendLog("error", "scenario save failed", { error_type: (e as Error).name });
     }
   }
   function run(action: Action) {
+    const before = latest.current;
     try {
-      commit(transition(latest.current, action));
+      commit(transition(before, action));
+      captureAction(before, latest.current, action);
       return true;
     } catch (e) {
+      sendLog("warn", "scenario action rejected", {
+        action: action.type,
+        error_type: e instanceof Error ? e.name : typeof e,
+      });
       setError(
         e instanceof Error && e.name !== "ZodError"
           ? e.message
@@ -117,6 +126,7 @@ function useStore() {
       if (e.newValue === serializeState(latest.current)) return;
       conflictRef.current = true;
       setConflict(true);
+      sendLog("warn", "scenario storage conflict");
     }
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);

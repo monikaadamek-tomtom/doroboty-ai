@@ -1,4 +1,6 @@
-import { HashRouter, Routes, Route, Navigate } from "react-router";
+import { useEffect, useRef } from "react";
+import { HashRouter, Routes, Route, Navigate, useLocation } from "react-router";
+import { captureEvent } from "./analytics";
 import { PrototypeProvider } from "./store";
 import { Shell, NotFound } from "./shell";
 import HomePage from "./home";
@@ -147,10 +149,22 @@ function AppRoutes() {
     </Routes>
   );
 }
+// PostHog's history tracking ignores hash-only navigation. It already records the first load.
+function HashPageviews() {
+  const { pathname } = useLocation();
+  const lastPathname = useRef(pathname);
+  useEffect(() => {
+    if (lastPathname.current === pathname) return;
+    lastPathname.current = pathname;
+    captureEvent("$pageview");
+  }, [pathname]);
+  return null;
+}
 export function App() {
   return (
     <PrototypeProvider>
       <HashRouter>
+        <HashPageviews />
         <AppRoutes />
       </HashRouter>
     </PrototypeProvider>
