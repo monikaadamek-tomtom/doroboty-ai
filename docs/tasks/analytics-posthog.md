@@ -25,3 +25,12 @@ Make the public app record events in a PostHog project, so a controlled test can
 3. Payloads contain no message, name, query string or record id (unit and e2e).
 4. `./scripts/verify` passes; the banner works at desktop and 390 px and by keyboard.
 5. Receipt: an event from the public Vercel domain is visible in the PostHog project with time, domain and event name. This needs the owner's key in Vercel and a dashboard check; it is not claimed until done.
+
+## Results (2026-12-29, Europe/Warsaw)
+
+- PR #8 merged (`5940631adb4f`). The first production build had no key: the Vercel variable was not yet applied to Production. After the owner fixed it and redeployed, the public bundle (`index-DRD3fnwp.js`) contains the public project key (one `phc_` occurrence); no secret patterns.
+- Controlled test on `https://doroboty-ai-brown-zeta.vercel.app`, clean browser session, synthetic person (Anna Kowalska, offer `ai-product-manager`), 2026-12-29 16:24 UTC (17:24 CET): 0 PostHog requests before the banner choice; after consent 6 `$pageview`, 1 `offer_apply_clicked`, 1 `application_submitted`, every request answered 200 by `eu.i.posthog.com`, `$host` = `doroboty-ai-brown-zeta.vercel.app`, `build` = `5940631adb4f`. An aborted earlier run of the same script sent 1–2 extra `$pageview`.
+- Error capture: 2026-12-29 16:30:03 UTC a test fault produced the recovery screen and one `render_error` (HTTP 200). The owner confirmed receipt of the event in the PostHog project (same timestamp, `distinct_id` and build; properties `error_type`, `frames`, no message). The owner also confirmed the traffic, attempt and success events appeared.
+- Receipt is therefore confirmed by the owner's view of the PostHog project, not by an API call from this session.
+- Observations: PostHog adds `$geoip_*` properties (city, postal code, time zone) from the client IP on the server side; this is a project setting in PostHog, not something the app sends, and it is described on the Privacy page only in general terms. There is no separate PostHog project for tests, so these synthetic test events are in the production project. Only visitors who accept the banner are measured; the banner also covers the bottom edge of the page until a choice is made.
+- Not done: no alert on `render_error` in PostHog; the `application_submitted` wiring has no browser test of its own (verified on production only).
