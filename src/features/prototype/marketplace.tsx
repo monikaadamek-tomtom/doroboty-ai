@@ -1,3 +1,4 @@
+import { track } from "@/lib/analytics";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, Users, MapPin, BriefcaseBusiness, Bookmark } from "lucide-react";
@@ -422,6 +423,9 @@ export function JobPage() {
                   <Link
                     className={buttonVariants()}
                     to={submitted ? `/app/aplikacje/${submitted.id}` : `/aplikuj/${job.slug}`}
+                    onClick={() => {
+                      if (!submitted) track({ name: "offer_apply_clicked", slug: job.slug });
+                    }}
                   >
                     {submitted ? "Zobacz swoją aplikację" : "Aplikuj"}
                     <ArrowRight />
@@ -440,6 +444,7 @@ export function JobPage() {
                 <Link
                   className={buttonVariants()}
                   to={`/auth/sign-in?audience=candidate&next=${encodeURIComponent(`/aplikuj/${job.slug}`)}`}
+                  onClick={() => track({ name: "offer_apply_clicked", slug: job.slug })}
                 >
                   Wybierz osobę i aplikuj
                 </Link>

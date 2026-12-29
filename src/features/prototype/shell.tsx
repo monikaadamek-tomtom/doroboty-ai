@@ -20,6 +20,8 @@ import { currentPerson } from "./model";
 import { usePrototype } from "./store";
 import { RenderErrorBoundary } from "./error-boundary";
 import { cn } from "@/lib/utils";
+import { track } from "@/lib/analytics";
+import { AnalyticsBanner, useAnalyticsConsent } from "./analytics-consent";
 const navigation = [
   { to: "/oferty", label: "Oferty" },
   { to: "/metodologia", label: "Metodologia" },
@@ -76,6 +78,11 @@ export function Shell() {
   const [menuAt, setMenuAt] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null);
   const lastPath = useRef(pathname);
+  const consent = useAnalyticsConsent();
+  // One page view per route, and one for the current route when consent is granted.
+  useEffect(() => {
+    if (consent === "granted") track({ name: "$pageview", route: pathname });
+  }, [pathname, consent]);
   useEffect(() => {
     if (lastPath.current !== pathname) {
       clearError();
@@ -331,6 +338,7 @@ export function Shell() {
           </footer>
         </>
       )}
+      <AnalyticsBanner />
     </div>
   );
 }

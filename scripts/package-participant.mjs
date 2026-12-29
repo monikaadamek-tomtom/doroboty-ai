@@ -45,6 +45,7 @@ const entries = [
   "scripts/verify",
   "scripts/package-participant.mjs",
   "scripts/verify-participant.mjs",
+  "scripts/serve-analytics-e2e.mjs",
   "docs/architecture.md",
   "docs/design-system",
   "docs/PARTICIPANT_GUIDE.md",

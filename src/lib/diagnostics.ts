@@ -11,14 +11,14 @@ export interface DiagnosticInput {
   rawSave: string | null;
 }
 
-function errorName(error: unknown) {
+export function errorName(error: unknown) {
   const name = error instanceof Error ? error.name : "";
   return /^[A-Za-z0-9_.]{1,40}$/.test(name) ? name : "Error";
 }
 
 // Stack frames name code locations only; the first line of a Chrome stack is the message and
 // is dropped because a message could quote user text.
-function frames(error: unknown) {
+export function frames(error: unknown) {
   if (!(error instanceof Error) || !error.stack) return [];
   return error.stack
     .split("\n")

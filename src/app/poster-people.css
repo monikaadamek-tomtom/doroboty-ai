@@ -120,6 +120,27 @@ footer {
   border-radius: 18px;
   line-height: 1.6;
 }
+.analytics-banner {
+  position: fixed;
+  z-index: 40;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  max-width: 560px;
+  padding: 16px 20px;
+  background: var(--background);
+  border: 1px solid var(--foreground);
+  border-radius: 18px;
+  line-height: 1.6;
+}
+.analytics-banner h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+.analytics-banner p {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
 .prototype-error,
 .error-message {
   border: 1px solid var(--gui-error);
