@@ -192,3 +192,29 @@ A new audit (`eaa930c9`, source fingerprint `a569f76e…`, the tree of deployed 
 | Observation | 0/2          | waiting for real use                                                                        |
 
 `alerts` unverified → pass. Limits recorded in the report: GitHub may delay scheduled runs by several minutes, so this is not a precise availability figure; scheduled workflows in a public repository are disabled after 60 days without repository activity; Vercel's error and anomaly alerts need a paid plan; the test proves delivery of a notification, not detection of a real outage. The fingerprint covers the tree before this section was written; only this note and the release record differ.
+
+## Round 6: error observability with part B analytics (2026-12-29)
+
+### Intent
+
+Close the last open deployment item, `error-observability`, with the automatic capture added in part B (`docs/tasks/analytics-posthog.md`), and re-audit everything because the code, the production bundle and the Vercel configuration changed (new optional variable `VITE_POSTHOG_KEY`).
+
+### Result
+
+A new audit (`27c86446`, source fingerprint `258dc65e…`, the tree of deployed commit `5940631adb4f` plus untracked IDE files) re-evidenced the items from fresh runs: `./scripts/verify` exit 0 (83 unit and 58 browser tests, 5 of them for analytics), CI green on `main`, 53 of 53 journeys against production (analytics consent refused up front, because the banner covers the bottom edge), `npm audit` 0 vulnerabilities, axe 0 violations and no horizontal overflow for the banner at 1280/390/320 px, TLS 1.3 with HSTS and a certificate valid to 2027-03-29, no secret patterns in the bundle (the public `phc_` project key is expected there).
+
+| Stage       | Result       | Open                 |
+| ----------- | ------------ | -------------------- |
+| Preparation | 20/20 (100%) | none                 |
+| Deployment  | 5/5 (100%)   | none                 |
+| Observation | 0/2          | waiting for real use |
+
+`error-observability` fail → pass. Evidence: a test fault on production at 16:30:03 UTC produced the recovery screen and a `render_error` event (HTTP 200), and the owner confirmed the same event, with timestamp, `distinct_id` and build, in the PostHog project. The earlier owner risk acceptance for manual-only reporting is no longer needed and was not carried over; `observability-preparation` stays pass.
+
+### Limits recorded in the report
+
+- Only visitors who accepted analytics are captured; the manual diagnostic report remains for the others. There is no PostHog alert, so the owner sees an error when opening the panel.
+- Production configuration is no longer "empty variables": it has one public key. The build log of the current deployment was not read; Install Command `npm ci` and the Deployment Failures notification are carried over from the owner's confirmation earlier the same day and were not asked again. The same applies to the owner's earlier decisions (budget, incident owner, rollback trial), dated in the evidence as carried over.
+- The `Uptime` workflow has not yet produced a scheduled run since it was merged (only the two manual runs at 12:33 UTC), so the schedule itself is unconfirmed. `alerts` still passes on the delivered test notification.
+- PostHog stores IP-derived location (city, postal code) for each event; deletion and retention are PostHog project settings. Test events from this audit are in the production project.
+- 100% still means the applicable mandatory requirements are evidenced for the recorded version and environments. Observation items wait for real use.
