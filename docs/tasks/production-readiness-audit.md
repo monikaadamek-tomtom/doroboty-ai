@@ -178,3 +178,17 @@ Close the deployment item `alerts` (a failure reaches a named person) with what 
 - A manual run with "Fail on purpose" produces a failed run and a notification that the owner confirms received; a normal manual run passes.
 - No secrets, no new permissions (`permissions: {}`), no change to the application; FEATURES.md reviewed, no behavior change.
 - `docs/release.md` section 7 states the signals, recipients, limits and the test.
+
+### Results of round 5 (2026-12-29)
+
+The `Uptime` workflow is merged (PR #6, `0e3b0ee34b97`) and deployed. A normal manual run passed on the live site (run `52521462845`). A run with "Fail on purpose" failed as intended (run `52521563124`, 13:33) and the owner confirmed that the notification email arrived. The owner also confirmed that Vercel's "Deployment Failures" notification is on, and that Environment Variables is still empty and Install Command still `npm ci`. The commit that last touched the schedule is authored and committed by the owner's account, which is who GitHub notifies for scheduled runs.
+
+A new audit (`eaa930c9`, source fingerprint `a569f76e…`, the tree of deployed commit `0e3b0ee34b97`) re-evidenced everything from fresh runs: `./scripts/verify` exit 0 (75 unit, 53 browser tests), CI green on `main`, 53 of 53 browser journeys against production, TLS 1.3 with HSTS, `npm audit` 0 vulnerabilities, no key patterns in the published bundle.
+
+| Stage       | Result       | Open                                                                                        |
+| ----------- | ------------ | ------------------------------------------------------------------------------------------- |
+| Preparation | 20/20 (100%) | none                                                                                        |
+| Deployment  | 4/5 (80%)    | `error-observability` (fails; risk accepted by the owner; automatic capture left to part B) |
+| Observation | 0/2          | waiting for real use                                                                        |
+
+`alerts` unverified → pass. Limits recorded in the report: GitHub may delay scheduled runs by several minutes, so this is not a precise availability figure; scheduled workflows in a public repository are disabled after 60 days without repository activity; Vercel's error and anomaly alerts need a paid plan; the test proves delivery of a notification, not detection of a real outage. The fingerprint covers the tree before this section was written; only this note and the release record differ.
