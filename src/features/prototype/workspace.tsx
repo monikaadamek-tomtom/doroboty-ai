@@ -379,7 +379,7 @@ export function ApplyPage() {
       <BackLink to={`/oferty/${job.slug}`}>Wróć do oferty</BackLink>
       <header className="application-header">
         <h1>Aplikuj na ofertę</h1>
-        <p>Sprawdź ofertę i opisz, co zrobiłeś w podobnym projekcie.</p>
+        <p>Sprawdź ofertę i opisz, co zrobiłeś/aś w podobnym projekcie.</p>
       </header>
       <div className="application-layout">
         <ApplicationOfferPreview job={job} />
@@ -522,7 +522,7 @@ export function ApplyPage() {
               open={restartOpen}
               onOpenChange={setRestartOpen}
               title="Zacząć dopytanie od nowa?"
-              description="Pytania i wszystkie nagrania zostaną usunięte, a pole „Co zrobiłem sam” znów będzie można zmienić. Nowe pytania powstaną z nowego opisu."
+              description="Pytania i wszystkie nagrania zostaną usunięte, a pole „Co zrobiłem/am sam/a” znów będzie można zmienić. Nowe pytania powstaną z nowego opisu."
               label="Usuń i zacznij od nowa"
               pending={false}
               onConfirm={restartVoice}
