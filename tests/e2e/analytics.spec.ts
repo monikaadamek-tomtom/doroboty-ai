@@ -122,3 +122,52 @@ test("the apply click and a render error are sent without message or saved conte
   expect(JSON.stringify(sent.events)).not.toContain("Secret message");
   expect(JSON.stringify(sent.events)).not.toContain("Anna");
 });
+
+test("application_submitted is sent once, only after the application is saved", async ({
+  page,
+}) => {
+  const sent = await capture(page);
+  await page.addInitScript(() => {
+    localStorage.setItem("doroboty.analytics-consent", "granted");
+    // No speech recognition: the follow-up is marked unavailable and the application can be sent.
+    delete (window as unknown as Record<string, unknown>).SpeechRecognition;
+    delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+  });
+  await page.goto("/#/auth/sign-in");
+  await page.getByRole("button", { name: "Wejdź jako Anna Kowalska", exact: true }).click();
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const submits = () => sent.events.filter((e) => e.event === "application_submitted");
+
+  // An invalid attempt (empty fields) is not a success.
+  await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
+  await page.waitForTimeout(300);
+  expect(submits()).toHaveLength(0);
+
+  const values = {
+    "Co zrobiłem/am sam/a":
+      "Zaprojektowałam proces automatyzacji i sama przeprowadziłam badania z użytkownikami.",
+    "Co robili inni": "Zespół inżynierów zbudował integrację, a klient dostarczył dane do testów.",
+    "Co zmieniła moja część": "Nie mierzyliśmy, bo wdrożenie ruszyło dopiero w grudniu.",
+  };
+  for (const [label, value] of Object.entries(values))
+    await page.getByRole("textbox", { name: label, exact: true }).fill(value);
+  const follow = page.locator("#voice-followup");
+  await follow.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await follow.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await expect(follow.getByRole("alert")).toContainText("Skontaktuj się z prowadzącym sesję");
+  await page.getByRole("checkbox", { name: "Zatwierdzam treść i przesłanie aplikacji" }).check();
+  expect(submits()).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
+  await expect(page.getByText("Aplikacja została wysłana.", { exact: false })).toBeVisible();
+  await expect.poll(() => submits().length).toBe(1);
+  expect(submits()[0].properties).toMatchObject({
+    slug: "ai-product-manager",
+    $host: "127.0.0.1:3108",
+  });
+  // Nothing typed in the form leaves the browser.
+  expect(JSON.stringify(sent.events)).not.toContain("Zaprojektowałam");
+  expect(JSON.stringify(sent.events)).not.toContain("Anna");
+  await page.waitForTimeout(300);
+  expect(submits()).toHaveLength(1);
+});
