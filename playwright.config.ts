@@ -26,6 +26,9 @@ export default defineConfig({
     },
     {
       name: "analytics",
+      // Runs after the main journeys: both projects together overload a developer machine and
+      // make timing-sensitive journeys flaky.
+      dependencies: ["chromium"],
       testMatch: "analytics.spec.ts",
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:3108" },
     },
