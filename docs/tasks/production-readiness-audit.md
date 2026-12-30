@@ -218,3 +218,13 @@ A new audit (`27c86446`, source fingerprint `258dc65e…`, the tree of deployed 
 - The `Uptime` workflow has not yet produced a scheduled run since it was merged (only the two manual runs at 12:33 UTC), so the schedule itself is unconfirmed. `alerts` still passes on the delivered test notification.
 - PostHog stores IP-derived location (city, postal code) for each event; deletion and retention are PostHog project settings. Test events from this audit are in the production project.
 - 100% still means the applicable mandatory requirements are evidenced for the recorded version and environments. Observation items wait for real use.
+
+## Observation items: first data point (2026-12-30)
+
+`observed-reliability` and `observed-capacity-cost` stay **unverified**: the sample is one person (the owner), not a test session, and no criteria were approved yet. The owner read the numbers from the panels (this session has no access to PostHog or Vercel Usage) and reported them on 2026-12-30:
+
+- PostHog, events dated 2026-12-30: 15 events, no `render_error`. The 2026-12-29 test events are not counted. This is the owner's own browsing with analytics accepted.
+- Vercel Usage, Fast Data Transfer this month: 456.84 MB of the 100 GB included in Hobby (about 0.46%), no cost and no pause reported. Most of it is probably this audit's own production test runs on 2026-12-29 and 2026-12-30 (each browser context downloads the bundle and logos), so it is not a measure of visitor load.
+- Availability: 4 scheduled `Uptime` runs (2026-12-29 20:29 to 2026-12-30 16:37 UTC), all successful, at intervals of 4–7 hours because GitHub delays scheduled runs.
+
+Proposed criteria for the real sample (not yet approved by the owner): a first test session with at least 5 people or a week of traffic; zero `render_error` among consenting visitors and no failed `Uptime` run in the window; transfer below 10 GB per month, no cost, no pause. Assess both items after that sample, with numbers read from the panels.

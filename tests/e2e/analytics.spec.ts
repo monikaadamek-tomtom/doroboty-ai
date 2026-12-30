@@ -1,79 +1,183 @@
 import { test, expect, type Page } from "@playwright/test";
+import { gunzipSync } from "node:zlib";
 
 type Captured = { event: string; distinct_id: string; properties: Record<string, unknown> };
 
-// Intercepts the PostHog capture endpoint so no real request leaves the test.
+// The SDK drops events from browsers that look automated. This makes the test browser look like
+// a regular one; it changes nothing in the product.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "webdriver", { get: () => false });
+    Object.defineProperty(navigator, "userAgentData", {
+      get: () => ({
+        brands: [{ brand: "Chromium", version: "130" }],
+        mobile: false,
+        platform: "Windows",
+        getHighEntropyValues: async () => ({}),
+      }),
+    });
+  });
+});
+
+// Intercepts every PostHog request so nothing leaves the test. The SDK sends batches of events.
 async function capture(page: Page) {
   const events: Captured[] = [];
   const hosts: string[] = [];
-  await page.route("https://eu.i.posthog.com/**", async (route) => {
+  await page.route(/^https:\/\/[^/]*posthog\.com\//, async (route) => {
     const request = route.request();
     hosts.push(new URL(request.url()).host);
-    events.push(JSON.parse(request.postData() ?? "{}"));
+    // The SDK gzips request bodies when the browser supports it.
+    const raw = request.postDataBuffer();
+    const text = raw ? (raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw).toString() : "";
+    const body = text.startsWith("{") ? JSON.parse(text) : {};
+    for (const item of body.batch ?? (body.event ? [body] : []))
+      events.push({
+        event: item.event,
+        distinct_id: item.properties?.distinct_id ?? item.distinct_id,
+        properties: item.properties ?? {},
+      });
     await route.fulfill({ status: 200, contentType: "application/json", body: '{"status":1}' });
   });
-  return { events, hosts };
+  return {
+    events,
+    hosts,
+    names: () => events.map((e) => e.event),
+    named: (name: string) => events.filter((e) => e.event === name),
+  };
 }
+const poll = { timeout: 15_000 };
+const BANNER = "Anonimowe statystyki?";
 
 test("analytics stay off until the visitor accepts, then send anonymous events", async ({
   page,
 }) => {
   const sent = await capture(page);
   await page.goto("/#/oferty");
-  const banner = page.getByRole("region", { name: "Anonimowe statystyki?" });
+  const banner = page.getByRole("region", { name: BANNER });
   await expect(banner).toBeVisible();
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(500);
   expect(sent.events).toEqual([]);
 
   await banner.getByRole("button", { name: "Zgadzam się" }).click();
   await expect(banner).toBeHidden();
-  await expect.poll(() => sent.events.map((e) => e.event)).toContain("$pageview");
-  const view = sent.events[0];
-  expect(view.properties).toMatchObject({
+  await expect.poll(() => sent.names(), poll).toContain("$pageview");
+  expect(sent.named("$pageview")[0].properties).toMatchObject({
     $process_person_profile: false,
     $host: "127.0.0.1:3108",
     $pathname: "/oferty",
+    $current_url: "http://127.0.0.1:3108/#/oferty",
     app: "doroboty-ai",
   });
   expect(sent.hosts.every((host) => host === "eu.i.posthog.com")).toBe(true);
+  // No cookies and no session recording, heatmaps, web vitals or exception events.
+  expect(await page.context().cookies()).toEqual([]);
 
-  await page
-    .getByRole("link", { name: /Oferty/ })
-    .first()
-    .click();
   await page.goto("/#/oferty/definitely-missing?q=moje-nazwisko");
-  await expect.poll(() => sent.events.length).toBeGreaterThan(1);
+  await expect.poll(() => sent.named("$pageview").length, poll).toBeGreaterThan(1);
+  await page.waitForTimeout(500);
   expect(JSON.stringify(sent.events)).not.toContain("moje-nazwisko");
+  expect(sent.names().filter((name) => name.startsWith("$") && name !== "$pageview")).not.toEqual(
+    expect.arrayContaining(["$exception", "$web_vitals", "$snapshot", "$rageclick"]),
+  );
   await page.reload();
   await expect(banner).toBeHidden();
+});
+
+test("clicks on public pages are captured automatically, without referrers or inputs", async ({
+  page,
+}) => {
+  const sent = await capture(page);
+  await page.addInitScript(() => localStorage.setItem("doroboty.analytics-consent", "granted"));
+  await page.goto("/#/oferty");
+  await page
+    .getByRole("link", { name: /Metodologia/ })
+    .first()
+    .click();
+  await expect.poll(() => sent.named("$autocapture").length, poll).toBeGreaterThan(0);
+  const click = sent.named("$autocapture")[0];
+  expect(click.properties).toMatchObject({
+    $event_type: "click",
+    $el_text: "Metodologia",
+    $pathname: "/oferty",
+    $current_url: "http://127.0.0.1:3108/#/oferty",
+    app: "doroboty-ai",
+  });
+  expect(Object.keys(click.properties).filter((key) => /referr/i.test(key))).toEqual([]);
+
+  // Typing in a field is never captured, only clicks on buttons and links.
+  await page.goto("/#/oferty");
+  await page.getByRole("textbox").first().fill("moje-nazwisko-w-wyszukiwarce");
+  await page.getByRole("textbox").first().click();
+  await page.waitForTimeout(1000);
+  expect(JSON.stringify(sent.events)).not.toContain("moje-nazwisko");
+});
+
+test("clicks in the signed-in workspace and on the sign-in page are never captured", async ({
+  page,
+}) => {
+  const sent = await capture(page);
+  await page.addInitScript(() => localStorage.setItem("doroboty.analytics-consent", "granted"));
+  await page.goto("/#/auth/sign-in");
+  await page.getByRole("button", { name: "Wejdź jako Anna Kowalska", exact: true }).click();
+  await page.goto("/#/app/profil");
+  await page.getByRole("link", { name: "Zapisane oferty" }).click();
+  await page.getByRole("link", { name: "Moje aplikacje" }).click();
+  await expect.poll(() => sent.named("$pageview").length, poll).toBeGreaterThan(2);
+  await page.waitForTimeout(1000);
+  expect(sent.named("$autocapture")).toEqual([]);
+  expect(JSON.stringify(sent.events)).not.toContain("Anna");
 });
 
 test("a refusal sends nothing and is remembered", async ({ page }) => {
   const sent = await capture(page);
   await page.goto("/#/oferty");
   await page
-    .getByRole("region", { name: "Anonimowe statystyki?" })
+    .getByRole("region", { name: BANNER })
     .getByRole("button", { name: "Nie, dziękuję" })
     .click();
   await page.goto("/#/metodologia");
   await page.reload();
-  await expect(page.getByRole("region", { name: "Anonimowe statystyki?" })).toBeHidden();
-  await page.waitForTimeout(300);
+  await expect(page.getByRole("region", { name: BANNER })).toBeHidden();
+  await page.waitForTimeout(1000);
   expect(sent.events).toEqual([]);
+  expect(
+    await page.evaluate(() => Object.keys(localStorage).filter((k) => /^_?_?ph/.test(k))),
+  ).toEqual([]);
 });
 
-test("consent can be withdrawn on the privacy page and the id is removed", async ({ page }) => {
+test("consent can be withdrawn on the privacy page and the SDK data is removed", async ({
+  page,
+}) => {
   const sent = await capture(page);
   await page.goto("/#/polityka-prywatnosci");
   await page.getByRole("button", { name: "Zgadzam się na statystyki" }).click();
-  await expect.poll(() => sent.events.length).toBeGreaterThan(0);
-  expect(await page.evaluate(() => localStorage.getItem("doroboty.analytics-id"))).not.toBeNull();
+  await expect.poll(() => sent.events.length, poll).toBeGreaterThan(0);
+  const stored = () =>
+    page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ph_")));
+  expect(await stored()).not.toEqual([]);
   await page.getByRole("button", { name: "Wycofaj zgodę" }).click();
-  expect(await page.evaluate(() => localStorage.getItem("doroboty.analytics-id"))).toBeNull();
+  await expect.poll(stored).toEqual([]);
+  // Events captured while consent was granted may still be in flight (the SDK batches for ~3 s).
+  await page.waitForTimeout(4500);
   const before = sent.events.length;
+  // The clicks on the consent buttons themselves are never recorded.
+  expect(sent.named("$autocapture").map((e) => e.properties.$el_text)).not.toContain(
+    "Wycofaj zgodę",
+  );
   await page.goto("/#/metodologia");
-  await page.waitForTimeout(300);
+  await page
+    .getByRole("link", { name: /Oferty/ })
+    .first()
+    .click();
+  await page.waitForTimeout(4500);
   expect(sent.events.length).toBe(before);
+  expect(await stored()).toEqual([]);
+
+  // Granting again resumes capture with a fresh identifier.
+  await page.goto("/#/polityka-prywatnosci");
+  await page.getByRole("button", { name: "Zgadzam się na statystyki" }).click();
+  await expect.poll(() => sent.events.length, poll).toBeGreaterThan(before);
+  expect(await stored()).not.toEqual([]);
 });
 
 test("Do Not Track disables analytics even after a stored consent", async ({ page }) => {
@@ -83,8 +187,8 @@ test("Do Not Track disables analytics even after a stored consent", async ({ pag
     localStorage.setItem("doroboty.analytics-consent", "granted");
   });
   await page.goto("/#/oferty");
-  await expect(page.getByRole("region", { name: "Anonimowe statystyki?" })).toBeHidden();
-  await page.waitForTimeout(300);
+  await expect(page.getByRole("region", { name: BANNER })).toBeHidden();
+  await page.waitForTimeout(1000);
   expect(sent.events).toEqual([]);
 });
 
@@ -111,14 +215,65 @@ test("the apply click and a render error are sent without message or saved conte
   await page.locator("a[href*='#/oferty/']").first().click();
   await page.getByRole("link", { name: "Aplikuj" }).click();
   await expect
-    .poll(() => sent.events.find((e) => e.event === "offer_apply_clicked")?.properties.slug)
+    .poll(() => sent.named("offer_apply_clicked")[0]?.properties.slug, poll)
     .toMatch(/\S+/);
+  // The click belongs to the offer page it was made on, not the form it opened.
+  expect(sent.named("offer_apply_clicked")[0].properties.$pathname).toMatch(/^\/oferty\//);
 
   await page.evaluate(() => sessionStorage.setItem("break-render", "1"));
   await page.goto("/#/oferty");
   await expect(page.getByRole("heading", { name: "Coś poszło nie tak" })).toBeVisible();
-  const failure = sent.events.find((e) => e.event === "render_error");
-  expect(failure?.properties.error_type).toBe("Error");
+  await expect.poll(() => sent.named("render_error").length, poll).toBe(1);
+  expect(sent.named("render_error")[0].properties.error_type).toBe("Error");
   expect(JSON.stringify(sent.events)).not.toContain("Secret message");
   expect(JSON.stringify(sent.events)).not.toContain("Anna");
+});
+
+test("application_submitted is sent once, only after the application is saved", async ({
+  page,
+}) => {
+  const sent = await capture(page);
+  await page.addInitScript(() => {
+    localStorage.setItem("doroboty.analytics-consent", "granted");
+    // No speech recognition: the follow-up is marked unavailable and the application can be sent.
+    delete (window as unknown as Record<string, unknown>).SpeechRecognition;
+    delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+  });
+  await page.goto("/#/auth/sign-in");
+  await page.getByRole("button", { name: "Wejdź jako Anna Kowalska", exact: true }).click();
+  await page.goto("/#/aplikuj/ai-product-manager");
+  const submits = () => sent.named("application_submitted");
+
+  // An invalid attempt (empty fields) is not a success.
+  await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
+  await page.waitForTimeout(500);
+  expect(submits()).toHaveLength(0);
+
+  const values = {
+    "Co zrobiłem/am sam/a":
+      "Zaprojektowałam proces automatyzacji i sama przeprowadziłam badania z użytkownikami.",
+    "Co robili inni": "Zespół inżynierów zbudował integrację, a klient dostarczył dane do testów.",
+    "Co zmieniła moja część": "Nie mierzyliśmy, bo wdrożenie ruszyło dopiero w grudniu.",
+  };
+  for (const [label, value] of Object.entries(values))
+    await page.getByRole("textbox", { name: label, exact: true }).fill(value);
+  const follow = page.locator("#voice-followup");
+  await follow.getByRole("checkbox", { name: "Rozumiem informację o nagrywaniu" }).check();
+  await follow.getByRole("button", { name: "Zacznij dopytanie", exact: true }).click();
+  await expect(follow.getByRole("alert")).toContainText("Skontaktuj się z prowadzącym sesję");
+  await page.getByRole("checkbox", { name: "Zatwierdzam treść i przesłanie aplikacji" }).check();
+  expect(submits()).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
+  await expect(page.getByText("Aplikacja została wysłana.", { exact: false })).toBeVisible();
+  await expect.poll(() => submits().length, poll).toBe(1);
+  expect(submits()[0].properties).toMatchObject({
+    slug: "ai-product-manager",
+    $host: "127.0.0.1:3108",
+  });
+  // Nothing typed in the form leaves the browser, and clicks on the form page carry no field content.
+  expect(JSON.stringify(sent.events)).not.toContain("Zaprojektowałam");
+  expect(JSON.stringify(sent.events)).not.toContain("Anna");
+  await page.waitForTimeout(1000);
+  expect(submits()).toHaveLength(1);
 });

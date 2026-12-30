@@ -22,19 +22,24 @@ export function AnalyticsBanner() {
     <section className="analytics-banner" aria-labelledby="analytics-banner-title">
       <h2 id="analytics-banner-title">Anonimowe statystyki?</h2>
       <p>
-        Chcemy policzyć wejścia na strony, kliknięcia „Aplikuj”, wysłane aplikacje i błędy
-        wyświetlania. Nie zbieramy treści formularzy, nazwisk ani CV. Domyślnie nic nie jest
-        wysyłane. Wybór zmienisz na stronie{" "}
+        Chcemy policzyć wejścia na strony, kliknięcia przycisków i linków na stronach publicznych
+        (nie w panelu po wyborze osoby), wysłane aplikacje i błędy wyświetlania. Nie zbieramy treści
+        formularzy, nazwisk ani CV. Domyślnie nic nie jest wysyłane. Wybór zmienisz na stronie{" "}
         <Link className="underline" to="/polityka-prywatnosci">
           Prywatność
         </Link>
         .
       </p>
       <div className="flex flex-wrap gap-[10px]">
-        <Button size="sm" onClick={() => setConsent("granted")}>
+        <Button size="sm" className="ph-no-capture" onClick={() => setConsent("granted")}>
           Zgadzam się
         </Button>
-        <Button size="sm" variant="outline" onClick={() => setConsent("denied")}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="ph-no-capture"
+          onClick={() => setConsent("denied")}
+        >
           Nie, dziękuję
         </Button>
       </div>
@@ -59,9 +64,13 @@ export function AnalyticsSettings() {
     <section className="prototype-panel prototype-form" aria-labelledby="analytics-settings">
       <h2 id="analytics-settings">Statystyki</h2>
       <p>
-        Za zgodą wysyłamy anonimowe zdarzenia do PostHog (UE): odsłony stron, kliknięcie „Aplikuj”,
-        wysłanie aplikacji i błąd wyświetlania. Bez treści formularzy, nazwisk i CV. Losowy
-        identyfikator jest przechowywany tylko w tej przeglądarce i usuwany po wycofaniu zgody.
+        Za zgodą wysyłamy anonimowe zdarzenia do PostHog (UE): odsłony i wyjścia ze stron,
+        kliknięcia przycisków i linków na stronach publicznych (tekst klikniętego elementu i trasa,
+        nie w panelu po wyborze osoby), kliknięcie „Aplikuj”, wysłanie aplikacji i błąd
+        wyświetlania. Biblioteka dodaje typ przeglądarki i systemu, język, rozmiar ekranu i strefę
+        czasową, a PostHog przybliżoną lokalizację z adresu IP. Bez treści formularzy, nazwisk i CV.
+        Losowy identyfikator i sesja są przechowywane tylko w tej przeglądarce (localStorage, bez
+        ciasteczek) i usuwane po wycofaniu zgody. Już wysłane zdarzenia zostają w PostHog.
       </p>
       <p role="status">
         Obecny wybór:{" "}
@@ -75,6 +84,7 @@ export function AnalyticsSettings() {
       <div className="flex flex-wrap gap-3">
         <Button
           variant="outline"
+          className="ph-no-capture"
           disabled={consent === "granted"}
           onClick={() => setConsent("granted")}
         >
@@ -82,6 +92,7 @@ export function AnalyticsSettings() {
         </Button>
         <Button
           variant="outline"
+          className="ph-no-capture"
           disabled={consent === "denied"}
           onClick={() => setConsent("denied")}
         >

@@ -33,4 +33,28 @@ Make the public app record events in a PostHog project, so a controlled test can
 - Error capture: 2026-12-29 16:30:03 UTC a test fault produced the recovery screen and one `render_error` (HTTP 200). The owner confirmed receipt of the event in the PostHog project (same timestamp, `distinct_id` and build; properties `error_type`, `frames`, no message). The owner also confirmed the traffic, attempt and success events appeared.
 - Receipt is therefore confirmed by the owner's view of the PostHog project, not by an API call from this session.
 - Observations: PostHog adds `$geoip_*` properties (city, postal code, time zone) from the client IP on the server side; this is a project setting in PostHog, not something the app sends, and it is described on the Privacy page only in general terms. There is no separate PostHog project for tests, so these synthetic test events are in the production project. Only visitors who accept the banner are measured; the banner also covers the bottom edge of the page until a choice is made.
-- Not done: no alert on `render_error` in PostHog; the `application_submitted` wiring has no browser test of its own (verified on production only).
+- Not done: no alert on `render_error` in PostHog; the `application_submitted` browser test was added afterwards (2026-12-30, `tests/e2e/analytics.spec.ts`): no event for an invalid attempt, exactly one after the saved submission, no form text or name in any payload. Removing the `track` call makes it fail.
+
+## Follow-up: official SDK with Autocapture (2026-12-30)
+
+### Intent
+
+The course task for this part asks for the PostHog library with Autocapture and a visible click event ("Pageview and Autocapture from the production address"). Part B first used a plain `fetch` client with custom events. Owner decision 2026-12-30: switch to `posthog-js` and add Autocapture, keeping the privacy scope as narrow as possible.
+
+### Design
+
+- `src/lib/analytics.ts` now loads `posthog-js` lazily (separate ~360 KB chunk) only after consent, with a key, and without DNT/GPC. The same `track()` API and event names are kept.
+- Autocapture: clicks only, `a` and `button` elements only, no copied text. Allowed only on public routes (home, offers, offer detail, application form, methodology, privacy); never on `/auth` or `/app` (persona names, candidate records).
+- `before_send` is the last filter: only `$pageview`, `$pageleave`, `$autocapture` and the three custom events pass; URLs become the hash route template; referrers are removed; `$el_text` is cut to 100 characters; person properties are dropped.
+- Off: session recording, heatmaps, dead/rage clicks, exception autocapture, performance/web vitals, surveys, conversations, web experiments, remote flags and external scripts, person profiles, cookies (persistence is localStorage). This also removes the "Without $pageleave events" health note (`$pageleave` is now sent); `$web_vitals` stays off on purpose.
+- Withdrawal: opt out, reset, and removal of every `ph_*` localStorage key.
+- Banner and Privacy page text describe the automatic clicks and the standard SDK properties.
+
+### Evidence
+
+- Unit tests (SDK mocked): consent gate, init options, withdrawal and re-consent, route gating for Autocapture, URL/referrer/text sanitizing, event allowlist.
+- Browser tests on a build with a fake key (requests intercepted, bodies gunzipped): events only to `eu.i.posthog.com`, no cookies, clicks captured on public pages and not on sign-in or workspace pages, inputs never captured, refusal/DNT/withdrawal behaviors, apply click, render error and submitted application. Removing the route filter makes the workspace test fail.
+- Size: the main bundle is unchanged (about 227 KB gzip); the SDK chunk is about 123 KB gzip and is downloaded only after consent.
+- Found by the browser tests and fixed: after withdrawal the SDK kept capturing (clearing its storage also deleted its own opt-out flag) and re-saved its ids. Consent is now checked again in `before_send` for every event, persistence is disabled on withdrawal and enabled again on a new grant, and the consent buttons carry `ph-no-capture`. Events captured shortly before withdrawal can still be delivered within about three seconds (the SDK batches).
+- The browser tests mask automation signals (`navigator.webdriver`, `userAgentData`) because the SDK drops events from browsers that look automated; the playwright `analytics` project runs after the main journeys, because both together made timing-sensitive journeys flaky.
+- Production check and the owner's own click in PostHog Activity are recorded below once deployed.
