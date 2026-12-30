@@ -13,7 +13,7 @@ const scope = {
   impact: "Nie mierzyliśmy, bo wdrożenie ruszyło dopiero w grudniu.",
 };
 const scopeLabels = {
-  own: "Co zrobiłem sam",
+  own: "Co zrobiłem/am sam/a",
   others: "Co robili inni",
   impact: "Co zmieniła moja część",
 };
@@ -664,7 +664,9 @@ test("style assistant shows each change, keeps the candidate in control and the 
   await expect(own).toHaveValue(messy.own);
   await expect(form.getByRole("heading", { name: "Tak zobaczy to firma" })).toBeVisible();
   await expect(form.locator(".scope-preview")).toContainText(messy.others);
-  const accept = form.getByRole("button", { name: /^Akceptuj zmianę w polu Co zrobiłem sam/ });
+  const accept = form.getByRole("button", {
+    name: /^Akceptuj zmianę w polu Co zrobiłem\/am sam\/a/,
+  });
   await accept.first().focus();
   await page.keyboard.press("Enter");
   await expect(accept.first()).toHaveAttribute("aria-pressed", "true");

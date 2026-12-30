@@ -46,7 +46,7 @@ import { formatDuration } from "./voice-view";
 
 const MAX_EMPTY_IN_A_ROW = 3;
 const NO_QUESTIONS =
-  "Nie udało się ułożyć pytań z Twojego opisu. Opisz swoją pracę pełnymi zdaniami w polu „Co zrobiłem sam” i spróbuj jeszcze raz.";
+  "Nie udało się ułożyć pytań z Twojego opisu. Opisz swoją pracę pełnymi zdaniami w polu „Co zrobiłem/am sam/a” i spróbuj jeszcze raz.";
 const newId = () => crypto.randomUUID();
 const nowIso = () => new Date().toISOString();
 type Busy = "starting" | "recording" | "processing" | "followup" | null;
@@ -330,7 +330,7 @@ export function VoiceFollowUp({
     >
       <h3 id="voice-followup-title">Dopytanie głosowe</h3>
       <p className="application-help">
-        Zadamy 2–3 pytania o Twoją część pracy, ułożone z Twoich słów z pola „Co zrobiłem sam”.
+        Zadamy 2–3 pytania o Twoją część pracy, ułożone z Twoich słów z pola „Co zrobiłem/am sam/a”.
         Odpowiadasz tylko głosem, masz do 3 prób na każde pytanie.
       </p>
       <div className="voice-notice" role="note">
@@ -382,7 +382,7 @@ export function VoiceFollowUp({
           </Button>
           {!ownReady && (
             <p className="application-help">
-              Najpierw opisz w polu „Co zrobiłem sam” swoją pracę (min. 20 znaków).
+              Najpierw opisz w polu „Co zrobiłem/am sam/a” swoją pracę (min. 20 znaków).
             </p>
           )}
         </>

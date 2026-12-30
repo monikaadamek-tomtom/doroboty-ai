@@ -411,7 +411,7 @@ export function transition(
     if (!voice || !(voice.unavailable || isVoiceComplete(voice)))
       fail("Ukończ dopytanie głosowe przed wysłaniem aplikacji.");
     if (voice!.basedOn.trim() !== action.scope.own.trim())
-      fail("Opis „Co zrobiłem sam” zmienił się po dopytaniu. Zacznij dopytanie od nowa.");
+      fail("Opis „Co zrobiłem/am sam/a” zmienił się po dopytaniu. Zacznij dopytanie od nowa.");
     const evidence = action.scope.evidenceUrl.trim();
     // The question is snapshotted from the job, never taken from the form.
     const scope = scopeSchema.parse({

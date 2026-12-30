@@ -1,7 +1,7 @@
 import type { ScopeField } from "./model";
 
 export const scopeLabels: Record<ScopeField, string> = {
-  own: "Co zrobiłem sam",
+  own: "Co zrobiłem/am sam/a",
   others: "Co robili inni",
   impact: "Co zmieniła moja część",
 };
