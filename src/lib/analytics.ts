@@ -145,10 +145,16 @@ export function sanitizeEvent(
   for (const key of Object.keys(properties)) {
     const lower = key.toLowerCase();
     if (lower.includes("referr")) delete properties[key];
-    else if (lower.includes("pathname")) properties[key] = route;
-    else if (lower.endsWith("url") && typeof properties[key] === "string")
+    else if (lower.includes("pathname")) {
+      // The SDK ignores the hash, so its other pathname fields are always "/" and would
+      // contradict the sanitized URLs. Only the current page is kept, the entry page is derived.
+      if (key === "$pathname") properties[key] = route;
+      else delete properties[key];
+    } else if (lower.endsWith("url") && typeof properties[key] === "string")
       properties[key] = urlOf(routeTemplate(hashOf(properties[key] as string)), origin);
   }
+  if (typeof properties.$session_entry_url === "string")
+    properties.$session_entry_pathname = routeTemplate(hashOf(properties.$session_entry_url));
   properties.$current_url = urlOf(route, origin);
   properties.$pathname = route;
   properties.app = "doroboty-ai";
