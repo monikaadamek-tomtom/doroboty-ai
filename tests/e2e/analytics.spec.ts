@@ -76,6 +76,10 @@ test("analytics stay off until the visitor accepts, then send anonymous events",
   await expect.poll(() => sent.named("$pageview").length, poll).toBeGreaterThan(1);
   await page.waitForTimeout(500);
   expect(JSON.stringify(sent.events)).not.toContain("moje-nazwisko");
+  // Entry page fields agree with the sanitized entry URL on every page view.
+  for (const view of sent.named("$pageview"))
+    expect(view.properties.$session_entry_pathname).toBe("/oferty");
+  expect(sent.events.some((e) => "$prev_pageview_pathname" in e.properties)).toBe(false);
   expect(sent.names().filter((name) => name.startsWith("$") && name !== "$pageview")).not.toEqual(
     expect.arrayContaining(["$exception", "$web_vitals", "$snapshot", "$rageclick"]),
   );

@@ -250,6 +250,28 @@ describe("what leaves the browser", () => {
     expect(JSON.stringify(result)).not.toContain("secret");
   });
 
+  it("keeps entry and previous page fields consistent with the sanitized URLs", async () => {
+    const a = await load();
+    const result = a.sanitizeEvent(
+      event("$pageview", {
+        $current_url: `${ORIGIN}/#/oferty`,
+        $session_entry_url: `${ORIGIN}/`,
+        $session_entry_pathname: "/",
+        $prev_pageview_pathname: "/",
+        $pathname: "/",
+      }),
+      "#/oferty",
+      ORIGIN,
+      "b",
+    )!;
+    expect(result.properties).toMatchObject({
+      $pathname: "/oferty",
+      $session_entry_url: `${ORIGIN}/`,
+      $session_entry_pathname: "/",
+    });
+    expect(result.properties).not.toHaveProperty("$prev_pageview_pathname");
+  });
+
   it("uses the route of an explicit event and keeps render errors free of ids and messages", async () => {
     const a = await load();
     const result = a.sanitizeEvent(
