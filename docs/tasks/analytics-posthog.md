@@ -45,8 +45,8 @@ The course task for this part asks for the PostHog library with Autocapture and 
 
 - `src/lib/analytics.ts` now loads `posthog-js` lazily (separate ~360 KB chunk) only after consent, with a key, and without DNT/GPC. The same `track()` API and event names are kept.
 - Autocapture: clicks only, `a` and `button` elements only, no copied text. Allowed only on public routes (home, offers, offer detail, application form, methodology, privacy); never on `/auth` or `/app` (persona names, candidate records).
-- `before_send` is the last filter: only `$pageview`, `$pageleave`, `$autocapture` and the three custom events pass; URLs become the hash route template; referrers are removed; `$el_text` is cut to 100 characters; person properties are dropped.
-- Off: session recording, heatmaps, dead/rage clicks, exception autocapture, performance/web vitals, surveys, conversations, web experiments, remote flags and external scripts, person profiles, cookies (persistence is localStorage). This also removes the "Without $pageleave events" health note (`$pageleave` is now sent); `$web_vitals` stays off on purpose.
+- `before_send` is the last filter: only `$pageview`, `$pageleave`, `$web_vitals`, `$autocapture` and the three custom events pass; URLs become the hash route template; referrers are removed; `$el_text` is cut to 100 characters; person properties are dropped.
+- Off: session recording, heatmaps, dead/rage clicks, exception autocapture, request timings, surveys, conversations, web experiments, remote flags and external scripts, person profiles, cookies (persistence is localStorage). (Both PostHog Health notes are handled in "Health warnings" below.)
 - Withdrawal: opt out, reset, and removal of every `ph_*` localStorage key.
 - Banner and Privacy page text describe the automatic clicks and the standard SDK properties.
 
@@ -64,3 +64,12 @@ The course task for this part asks for the PostHog library with Autocapture and 
 - Deployed build `c4e416ce9429` (PR #12). In a clean session on `https://doroboty-ai-brown-zeta.vercel.app`: before a choice the banner shows and there are 0 PostHog requests and the SDK chunk is not downloaded; after a refusal 0 requests, no SDK, no cookies.
 - The owner's own test at 2026-12-31 09:03:07 UTC (10:03 CET): consent accepted, click on "Zobacz oferty" on the home page. PostHog Activity shows `$autocapture` (`$el_text` "Zobacz oferty", `$current_url` the production address, `$event_type` click, build `c4e416ce9429`) and `$pageview` of `/#/oferty` 70 ms later (same session and device id), both `$process_person_profile: false`. The owner pasted both events from the PostHog project.
 - Defect found in the pasted `$pageview` and fixed in the next change: `$session_entry_pathname` and `$prev_pageview_pathname` carried the current route (`/oferty`) while the entry URL was `/`, because the sanitizer rewrote every field whose name contains "pathname". Now only `$pathname` is rewritten, the entry pathname is derived from the sanitized entry URL and the other fields are dropped.
+
+### Health warnings (2026-12-31)
+
+PostHog Health still listed two warnings after the SDK change:
+
+- "Without `$pageleave` events, bounce rate and session duration might be inaccurate": the SDK only reports `$pageleave` when the tab closes, and this app navigates with hash routes, so a visit that moves between pages never reported one. The Shell effect now sends `$pageleave` for the route that is left (cleanup of the pageview effect); the SDK adds its own on tab close.
+- "`$web_vitals`": enabled in a privacy-preserving form. The SDK's measuring script is normally fetched from PostHog's asset CDN; the app imports `posthog-js/dist/web-vitals.js` itself instead, so `disable_external_dependency_loading` stays on. Attribution is off (`web_vitals_attribution: false`), and `before_send` drops every `$web_vitals_*` property that is not a plain `_value`. A sent event carries FCP/LCP/CLS/INP numbers, the sanitized route and the usual SDK properties. The consent banner and Privacy page mention load times.
+- Both items disappear from Health only after new events have arrived from the deployed build; the check looks at recent events, so it can take a visit and some time to clear.
+- Tests: `src/lib/analytics.test.ts` (sanitizer keeps only values), `tests/e2e/analytics.spec.ts` (page leave on route change, `$web_vitals` after leaving, no request outside `eu.i.posthog.com`).

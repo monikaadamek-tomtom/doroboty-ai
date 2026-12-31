@@ -69,7 +69,7 @@ test("analytics stay off until the visitor accepts, then send anonymous events",
     app: "doroboty-ai",
   });
   expect(sent.hosts.every((host) => host === "eu.i.posthog.com")).toBe(true);
-  // No cookies and no session recording, heatmaps, web vitals or exception events.
+  // No cookies and no session recording, heatmaps or exception events.
   expect(await page.context().cookies()).toEqual([]);
 
   await page.goto("/#/oferty/definitely-missing?q=moje-nazwisko");
@@ -81,10 +81,36 @@ test("analytics stay off until the visitor accepts, then send anonymous events",
     expect(view.properties.$session_entry_pathname).toBe("/oferty");
   expect(sent.events.some((e) => "$prev_pageview_pathname" in e.properties)).toBe(false);
   expect(sent.names().filter((name) => name.startsWith("$") && name !== "$pageview")).not.toEqual(
-    expect.arrayContaining(["$exception", "$web_vitals", "$snapshot", "$rageclick"]),
+    expect.arrayContaining(["$exception", "$snapshot", "$rageclick"]),
   );
   await page.reload();
   await expect(banner).toBeHidden();
+});
+
+test("leaving a page and web vitals are reported, nothing is loaded from a CDN", async ({
+  page,
+}) => {
+  const sent = await capture(page);
+  await page.addInitScript(() => localStorage.setItem("doroboty.analytics-consent", "granted"));
+  await page.goto("/#/oferty");
+  await expect.poll(() => sent.named("$pageview").length, poll).toBeGreaterThan(0);
+  // A route change inside the app reports the page that was left, with its sanitized URL.
+  await page
+    .getByRole("link", { name: /Metodologia/ })
+    .first()
+    .click();
+  await expect.poll(() => sent.named("$pageleave").length, poll).toBeGreaterThan(0);
+  expect(sent.named("$pageleave")[0].properties).toMatchObject({
+    $pathname: "/oferty",
+    $current_url: "http://127.0.0.1:3108/#/oferty",
+  });
+  // Closing the tab reports the page view and the web vitals buffered by the browser.
+  await page.goto("about:blank");
+  await expect.poll(() => sent.named("$web_vitals").length, poll).toBeGreaterThan(0);
+  const vitals = sent.named("$web_vitals")[0].properties;
+  expect(Object.keys(vitals).filter((k) => k.startsWith("$web_vitals_"))).not.toEqual([]);
+  expect(Object.keys(vitals).filter((k) => /^\$web_vitals_.*_event$/.test(k))).toEqual([]);
+  expect(sent.hosts.every((host) => host === "eu.i.posthog.com")).toBe(true);
 });
 
 test("clicks on public pages are captured automatically, without referrers or inputs", async ({

@@ -23,8 +23,9 @@ export function AnalyticsBanner() {
       <h2 id="analytics-banner-title">Anonimowe statystyki?</h2>
       <p>
         Chcemy policzyć wejścia na strony, kliknięcia przycisków i linków na stronach publicznych
-        (nie w panelu po wyborze osoby), wysłane aplikacje i błędy wyświetlania. Nie zbieramy treści
-        formularzy, nazwisk ani CV. Domyślnie nic nie jest wysyłane. Wybór zmienisz na stronie{" "}
+        (nie w panelu po wyborze osoby), wysłane aplikacje, błędy wyświetlania i czas ładowania
+        stron. Nie zbieramy treści formularzy, nazwisk ani CV. Domyślnie nic nie jest wysyłane.
+        Wybór zmienisz na stronie{" "}
         <Link className="underline" to="/polityka-prywatnosci">
           Prywatność
         </Link>
@@ -66,11 +67,12 @@ export function AnalyticsSettings() {
       <p>
         Za zgodą wysyłamy anonimowe zdarzenia do PostHog (UE): odsłony i wyjścia ze stron,
         kliknięcia przycisków i linków na stronach publicznych (tekst klikniętego elementu i trasa,
-        nie w panelu po wyborze osoby), kliknięcie „Aplikuj”, wysłanie aplikacji i błąd
-        wyświetlania. Biblioteka dodaje typ przeglądarki i systemu, język, rozmiar ekranu i strefę
-        czasową, a PostHog przybliżoną lokalizację z adresu IP. Bez treści formularzy, nazwisk i CV.
-        Losowy identyfikator i sesja są przechowywane tylko w tej przeglądarce (localStorage, bez
-        ciasteczek) i usuwane po wycofaniu zgody. Już wysłane zdarzenia zostają w PostHog.
+        nie w panelu po wyborze osoby), kliknięcie „Aplikuj”, wysłanie aplikacji i błąd wyświetlania
+        oraz czas ładowania strony (kilka liczb, bez treści strony). Biblioteka dodaje typ
+        przeglądarki i systemu, język, rozmiar ekranu i strefę czasową, a PostHog przybliżoną
+        lokalizację z adresu IP. Bez treści formularzy, nazwisk i CV. Losowy identyfikator i sesja
+        są przechowywane tylko w tej przeglądarce (localStorage, bez ciasteczek) i usuwane po
+        wycofaniu zgody. Już wysłane zdarzenia zostają w PostHog.
       </p>
       <p role="status">
         Obecny wybór:{" "}

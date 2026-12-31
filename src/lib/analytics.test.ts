@@ -10,6 +10,7 @@ const sdk = {
   set_config: vi.fn(),
 };
 vi.mock("posthog-js", () => ({ default: sdk }));
+vi.mock("posthog-js/dist/web-vitals.js", () => ({ default: {} }));
 
 const cfg = { key: "phc_test", host: "https://eu.i.posthog.com", build: "abc123" };
 const ORIGIN = "https://doroboty.example";
@@ -96,7 +97,11 @@ describe("consent gate and SDK lifecycle", () => {
       capture_dead_clicks: false,
       capture_heatmaps: false,
       capture_exceptions: false,
-      capture_performance: false,
+      capture_performance: {
+        web_vitals: true,
+        web_vitals_attribution: false,
+        network_timing: false,
+      },
       disable_session_recording: true,
       disable_surveys: true,
       disable_external_dependency_loading: true,
@@ -180,7 +185,6 @@ describe("what leaves the browser", () => {
     const a = await load();
     for (const name of [
       "$exception",
-      "$web_vitals",
       "$identify",
       "$rageclick",
       "$dead_click",
@@ -191,12 +195,35 @@ describe("what leaves the browser", () => {
     for (const name of [
       "$pageview",
       "$pageleave",
+      "$web_vitals",
       "offer_apply_clicked",
       "application_submitted",
       "render_error",
     ])
       expect(a.sanitizeEvent(event(name), "#/oferty", ORIGIN, "b")).not.toBeNull();
     expect(a.sanitizeEvent(null, "#/oferty", ORIGIN, "b")).toBeNull();
+  });
+
+  it("keeps only the measured numbers of a web vitals event", async () => {
+    const a = await load();
+    const result = a.sanitizeEvent(
+      event("$web_vitals", {
+        $current_url: `${ORIGIN}/#/oferty?q=moje-nazwisko`,
+        $web_vitals_LCP_value: 812,
+        $web_vitals_LCP_event: { name: "LCP", attribution: { element: "#kandydat-jan" } },
+        $web_vitals_CLS_value: 0.01,
+      }),
+      "#/oferty?q=moje-nazwisko",
+      ORIGIN,
+      "b",
+    )!;
+    expect(result.properties).toMatchObject({
+      $web_vitals_LCP_value: 812,
+      $web_vitals_CLS_value: 0.01,
+      $current_url: `${ORIGIN}/#/oferty`,
+    });
+    expect(JSON.stringify(result)).not.toContain("kandydat-jan");
+    expect(JSON.stringify(result)).not.toContain("moje-nazwisko");
   });
 
   it("captures automatic clicks only on public pages", async () => {

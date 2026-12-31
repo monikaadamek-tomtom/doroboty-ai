@@ -19,6 +19,7 @@ export type Consent = "granted" | "denied" | null;
 
 export type AnalyticsEvent =
   | { name: "$pageview"; route: string }
+  | { name: "$pageleave"; route: string }
   | { name: "offer_apply_clicked"; slug: string }
   | { name: "application_submitted"; slug: string }
   | { name: "render_error"; route: string; errorType: string; frames: string[] };
@@ -104,6 +105,7 @@ export function routeTemplate(path: string) {
 const SENT_EVENTS = new Set([
   "$pageview",
   "$pageleave",
+  "$web_vitals",
   "$autocapture",
   "offer_apply_clicked",
   "application_submitted",
@@ -153,6 +155,12 @@ export function sanitizeEvent(
     } else if (lower.endsWith("url") && typeof properties[key] === "string")
       properties[key] = urlOf(routeTemplate(hashOf(properties[key] as string)), origin);
   }
+  if (event.event === "$web_vitals") {
+    // Keep the measured numbers; the detail objects can carry element selectors and URLs.
+    for (const key of Object.keys(properties)) {
+      if (key.startsWith("$web_vitals_") && !key.endsWith("_value")) delete properties[key];
+    }
+  }
   if (typeof properties.$session_entry_url === "string")
     properties.$session_entry_pathname = routeTemplate(hashOf(properties.$session_entry_url));
   properties.$current_url = urlOf(route, origin);
@@ -181,7 +189,9 @@ export function sdkConfig(cfg: AnalyticsConfig): Partial<PostHogConfig> {
     capture_dead_clicks: false,
     capture_heatmaps: false,
     capture_exceptions: false,
-    capture_performance: false,
+    // Web vitals only: numbers about load speed and layout shift. No request timings and no
+    // attribution (element selectors); the plain measuring script ships with the app.
+    capture_performance: { web_vitals: true, web_vitals_attribution: false, network_timing: false },
     disable_session_recording: true,
     disable_surveys: true,
     disable_conversations: true,
@@ -205,8 +215,9 @@ let client: Promise<PostHog | null> | null = null;
 
 function ready(cfg: AnalyticsConfig) {
   if (!analyticsAvailable(cfg) || readConsent() !== "granted") return null;
-  client ??= import("posthog-js")
-    .then(({ default: posthog }) => {
+  // The web vitals measuring script ships with the app, so the SDK never loads it from a CDN.
+  client ??= Promise.all([import("posthog-js"), import("posthog-js/dist/web-vitals.js")])
+    .then(([{ default: posthog }]) => {
       posthog.init(cfg.key!, sdkConfig(cfg));
       return posthog;
     })

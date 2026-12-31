@@ -80,8 +80,12 @@ export function Shell() {
   const lastPath = useRef(pathname);
   const consent = useAnalyticsConsent();
   // One page view per route, and one for the current route when consent is granted.
+  // Leaving a route reports `$pageleave`, so time on page and bounce rate stay meaningful in a
+  // single-page app (closing the tab is reported by the SDK itself).
   useEffect(() => {
-    if (consent === "granted") track({ name: "$pageview", route: pathname });
+    if (consent !== "granted") return;
+    track({ name: "$pageview", route: pathname });
+    return () => track({ name: "$pageleave", route: pathname });
   }, [pathname, consent]);
   useEffect(() => {
     if (lastPath.current !== pathname) {
